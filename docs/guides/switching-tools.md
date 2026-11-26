@@ -53,10 +53,16 @@ Liquibase is still in the project. Remove it so that only Migrax migrates at sta
 Then run 'migrax generate'; its first run uses the current database as the baseline.
 ```
 
-The baseline has the tables, keys, indexes and the sequences your entities use, so a new
-environment or `migrax verify` builds the whole schema from it. The database the import ran on
-already has all of it and never runs the file. Review its column types before you commit it;
-`--name` chooses another file name.
+The baseline has the tables, keys, indexes and the sequences your entities use, as the
+database has them: column defaults, what a foreign key does on delete or update
+(`ON DELETE CASCADE`), and on PostgreSQL also the exact column types (arrays, `char(n)`,
+`json`, network and extension types), unique constraints, names with capital letters, index
+expressions, partial index conditions, index types (`gin`, `hash`), operator classes, sort
+order and `INCLUDE` columns. A new environment or `migrax verify` builds the whole schema from
+it. The database the import ran on already has all of it and never runs the file. What a
+baseline can't carry over (PostgreSQL enum types, for example) is listed in
+[Limitations](../reference/limitations.md#reading-an-existing-database); `--name` chooses
+another file name.
 
 ## Afterwards
 

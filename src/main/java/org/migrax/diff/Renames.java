@@ -263,7 +263,7 @@ public final class Renames {
     List<SchemaModel.Table> tables = new ArrayList<>();
     for (SchemaModel.Table table : model.tables()) {
       List<SchemaModel.ForeignKey> keys = table.foreignKeys().stream()
-          .map(k -> new SchemaModel.ForeignKey(k.name(), k.columns(),
+          .map(k -> k.withColumns(k.columns(),
               names.getOrDefault(k.referencedTable(), k.referencedTable()), k.referencedColumns()))
           .toList();
       tables.add(new SchemaModel.Table(names.getOrDefault(table.name(), table.name()),
@@ -296,10 +296,10 @@ public final class Renames {
             : new SchemaModel.PrimaryKey(swap(table.primaryKey().columns(), rename),
                 table.primaryKey().constraintName());
         List<SchemaModel.Index> indexes = table.indexes().stream()
-            .map(i -> own ? i.withColumns(swap(i.columns(), rename)) : i)
+            .map(i -> own ? i.withColumnNames(list -> swap(list, rename)) : i)
             .toList();
         List<SchemaModel.ForeignKey> keys = table.foreignKeys().stream()
-            .map(k -> new SchemaModel.ForeignKey(k.name(),
+            .map(k -> k.withColumns(
                 own ? swap(k.columns(), rename) : k.columns(), k.referencedTable(),
                 k.referencedTable().equals(rename.table())
                     ? swap(k.referencedColumns(), rename) : k.referencedColumns()))

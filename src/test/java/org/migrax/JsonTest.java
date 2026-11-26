@@ -40,6 +40,25 @@ class JsonTest {
   }
 
   @Test
+  void roundTripsIndexDetailsAndForeignKeyActionsAndLeavesPlainOnesAsBefore() {
+    var detailed = new SchemaModel.Index("idx_tags", List.of("tags", "born"), true, null,
+        new SchemaModel.IndexDetails("gin", List.of("", "DESC"), List.of("note"), true, true));
+    var cascading = new SchemaModel.ForeignKey("fk_a", List.of("p"), "parent", List.of("id"),
+        "CASCADE", "SET NULL");
+    var plainKey = new SchemaModel.ForeignKey("fk_b", List.of("q"), "parent", List.of("id"));
+    var schema = new SchemaModel(List.of(new SchemaModel.Table(
+        "child", List.of(), null, List.of(detailed), List.of(cascading, plainKey))));
+
+    String json = Json.write(schema);
+
+    var table = Json.parse(json).table("child");
+    assertEquals(List.of(detailed), table.indexes());
+    assertEquals(List.of(cascading, plainKey), table.foreignKeys());
+    org.junit.jupiter.api.Assertions.assertTrue(json.contains("{\"name\":\"fk_b\",\"columns\":"
+        + "[\"q\"],\"referencedTable\":\"parent\",\"referencedColumns\":[\"id\"]}"), json);
+  }
+
+  @Test
   void readsSnapshotsWithoutPrimaryKeyConstraintName() {
     String oldSnapshot = """
         {"tables":[{"name":"users","columns":[],"primaryKey":{"columns":["id"]},

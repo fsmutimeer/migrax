@@ -49,6 +49,33 @@ class DatabaseSchemaReaderTest {
   }
 
   @Test
+  void foreignKeyActionsAndSmallIntegersAreReadOnlyAsTheyAre() throws Exception {
+    try (var connection = DriverManager.getConnection("jdbc:h2:mem:key_actions");
+         var statement = connection.createStatement()) {
+      statement.execute("CREATE TABLE PARENT (ID INT PRIMARY KEY)");
+      statement.execute("CREATE TABLE CHILD (ID INT PRIMARY KEY, FLAG SMALLINT DEFAULT 0, "
+          + "A INT, B INT, C INT, "
+          + "CONSTRAINT FK_A FOREIGN KEY (A) REFERENCES PARENT (ID) ON DELETE CASCADE, "
+          + "CONSTRAINT FK_B FOREIGN KEY (B) REFERENCES PARENT (ID) "
+          + "ON DELETE SET NULL ON UPDATE CASCADE, "
+          + "CONSTRAINT FK_C FOREIGN KEY (C) REFERENCES PARENT (ID) ON DELETE RESTRICT)");
+      var asIs = DatabaseSchemaReader.readAsIs(connection, null).table("child");
+      assertEquals(List.of("CASCADE/null", "SET NULL/CASCADE", "null/null"),
+          asIs.foreignKeys().stream().sorted(java.util.Comparator.comparing(
+              SchemaModel.ForeignKey::name)).map(k -> k.onDelete() + "/" + k.onUpdate()).toList());
+      assertEquals("0", asIs.column("flag").defaultValue());
+      assertEquals("smallint", asIs.column("flag").sqlType());
+      // Snapshots and schema files keep the readings they had: no actions, general types.
+      for (var reading : List.of(DatabaseSchemaReader.read(connection).table("child"),
+          DatabaseSchemaReader.read(connection, null, true).table("child"))) {
+        assertEquals("integer", reading.column("flag").sqlType());
+        assertTrue(reading.foreignKeys().stream()
+            .allMatch(k -> k.onDelete() == null && k.onUpdate() == null), reading.toString());
+      }
+    }
+  }
+
+  @Test
   void aTableNameIsNotAPattern() throws Exception {
     try (var connection = DriverManager.getConnection("jdbc:h2:mem:table_pattern");
          var statement = connection.createStatement()) {
@@ -81,6 +108,11 @@ class DatabaseSchemaReaderTest {
     assertEquals("now()", DatabaseSchemaReader.columnDefault(pg, "timestamp", "now()"));
     assertEquals(null, DatabaseSchemaReader.columnDefault(pg, "bigint",
         "nextval('x_seq'::regclass)"));
+    // Oracle 21 and later quote the sequence call.
+    assertEquals(null, DatabaseSchemaReader.columnDefault(catalog("oracle"), "bigint",
+        "\"SHOP\".\"ORDERS_SEQ\".\"NEXTVAL\""));
+    assertEquals(null, DatabaseSchemaReader.columnDefault(catalog("oracle"), "bigint",
+        "orders_seq.nextval"));
     assertEquals("'new'", DatabaseSchemaReader.columnDefault(catalog("cockroachdb"), "varchar",
         "'new':::STRING"));
 

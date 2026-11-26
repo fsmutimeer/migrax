@@ -51,6 +51,21 @@ class PartialIndexNamesTest {
         only(SchemaFile.withNamesFrom(users(partial), users(partialOld))));
   }
 
+  @Test
+  void includedColumnsAreRenamedAndDetailsDecideWhichNameIsTaken() {
+    var covering = new SchemaModel.Index("idx_email", List.of("email"), false, null,
+        new SchemaModel.IndexDetails(null, List.of("DESC"), List.of("email"), false));
+    var renamed = Renames.applyColumns(users(covering),
+        List.of(new Renames.ColumnRename("users", "email", "mail")));
+    assertEquals(List.of("mail"), only(renamed).details().include());
+
+    var plainOld = new SchemaModel.Index("idx_old", List.of("email"), false);
+    var sameOld = covering.withName("idx_old_same");
+    assertEquals(covering, only(users(covering).withConstraintNamesFrom(users(plainOld))));
+    assertEquals(covering.withName("idx_old_same"),
+        only(users(covering).withConstraintNamesFrom(users(sameOld))));
+  }
+
   /** Only plain column entries are renamed; expressions and the condition stay as written. */
   @Test
   void aRenamedColumnKeepsTheConditionAndTheExpressions() {

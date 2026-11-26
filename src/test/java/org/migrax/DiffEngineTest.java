@@ -201,6 +201,60 @@ class DiffEngineTest {
   }
 
   @Test
+  void aUniqueKeyIsAddedBeforeTheForeignKeyThatReferencesIt() {
+    var code = new SchemaModel.Column("code", "varchar", false, 10, null, null, null, false);
+    var ref = new SchemaModel.Column("ref", "varchar", true, 10, null, null, null, false);
+    // "a" sorts before "b", so a's key would otherwise come before b's unique constraint.
+    var a = new SchemaModel.Table("a", List.of(ref), null, List.of(),
+        List.of(new SchemaModel.ForeignKey("fk_a_ref", List.of("ref"), "b", List.of("code"))));
+    var b = new SchemaModel.Table("b", List.of(code), null, List.of(new SchemaModel.Index(
+        "b_code_key", List.of("code"), true, null,
+        new SchemaModel.IndexDetails(null, List.of(), List.of(), false, true))), List.of());
+
+    var operations = new DiffEngine().diff(SchemaModel.empty(),
+        new SchemaModel(List.of(a, b)));
+
+    assertTrue(indexOf(operations, org.migrax.ops.AddIndex.class)
+        < indexOf(operations, AddForeignKey.class), operations.toString());
+  }
+
+  @Test
+  void aUniqueConstraintIsDroppedAsAConstraint() {
+    var id = new SchemaModel.Column("id", "bigint", false, null, null, null, null, false);
+    var constraint = new SchemaModel.Index("uq_code", List.of("id"), true, null,
+        new SchemaModel.IndexDetails(null, List.of(), List.of(), false, true));
+    var before = new SchemaModel(List.of(new SchemaModel.Table("t", List.of(id), null,
+        List.of(constraint), List.of())));
+    var without = new SchemaModel(List.of(new SchemaModel.Table("t", List.of(id), null,
+        List.of(), List.of())));
+    var plain = new SchemaModel(List.of(new SchemaModel.Table("t", List.of(id), null,
+        List.of(new SchemaModel.Index("uq_code", List.of("id"), true)), List.of())));
+
+    var dropped = new DiffEngine().diff(before, without);
+    assertEquals(List.of(new org.migrax.ops.DropIndex("t", "uq_code", true)), dropped);
+    var changed = new DiffEngine().diff(before, plain);
+    assertEquals(new org.migrax.ops.DropIndex("t", "uq_code", true), changed.get(0));
+    assertInstanceOf(org.migrax.ops.AddIndex.class, changed.get(1));
+  }
+
+  @Test
+  void aForeignKeyWhoseActionChangesIsMadeAgainNotRenamed() {
+    var plain = new SchemaModel.ForeignKey(
+        "fk_orders_customer_id", List.of("customer_id"), "customers", List.of("id"));
+    var cascading = new SchemaModel.ForeignKey("fk_orders_customer_id", List.of("customer_id"),
+        "customers", List.of("id"), "CASCADE", null);
+
+    var sameName = new DiffEngine().diff(ordersWith(plain), ordersWith(cascading));
+    assertEquals(List.of(DropForeignKey.class, AddForeignKey.class),
+        sameName.stream().map(Object::getClass).toList());
+    assertEquals(cascading, ((AddForeignKey) sameName.get(1)).fk());
+
+    var newName = new DiffEngine().diff(ordersWith(plain),
+        ordersWith(cascading.withName("fk_purchase_orders_customer_id")));
+    assertFalse(newName.stream().anyMatch(RenameForeignKey.class::isInstance), newName.toString());
+  }
+
+  @Test
   void foreignKeyWithANewNameAndANewTargetStaysDestructive() {
     var operations = new DiffEngine().diff(
         ordersWith(new SchemaModel.ForeignKey(

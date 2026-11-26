@@ -46,7 +46,8 @@ final class DiffCommand implements Command {
         Compares the schema of the source database (for example staging) with the
         project's database (for example production; set it with --url) and lists the
         changes that would make the project's database match: tables, columns, types,
-        keys, indexes, checks and comments. --sql prints them as one SQL script to review.
+        defaults, keys and what they do on delete, indexes, checks and comments. --sql
+        prints them as one SQL script to review.
         Both must be the same kind of database. Exits with code 2 when they differ.
         The source's user and password come from --source-user and --source-password-file,
         MIGRAX_SOURCE_USER and MIGRAX_SOURCE_PASSWORD, or the URL itself.""";
@@ -88,8 +89,10 @@ final class DiffCommand implements Command {
             "migrax diff compares two databases of the same kind, such as staging and "
                 + "production.");
       }
-      source = DatabaseSchemaReader.read(sourceConnection, schema);
-      target = DatabaseSchemaReader.read(targetConnection, schema);
+      // Both are databases of the same kind, so they are compared exactly as they are:
+      // defaults, foreign key actions and index definitions too.
+      source = DatabaseSchemaReader.readAsIs(sourceConnection, schema);
+      target = DatabaseSchemaReader.readAsIs(targetConnection, schema);
     }
     List<Operation> operations = context.diffEngine().diff(target, source);
     String sql = MigrationSql.render(dialect, operations, null, target, source);

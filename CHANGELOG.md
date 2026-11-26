@@ -16,8 +16,20 @@ All notable changes to Migrax are listed here. The format follows
   conditions. Before, an expression was written as a quoted column name, so the baseline
   written by `import liquibase` or the first `generate` failed to run on an empty database,
   and a partial index lost its condition, also in `diff`, which then missed the difference.
-  Index types such as `gin`, operator classes and `INCLUDE` columns are still not read
-  (see Limitations).
+- `import liquibase` writes a baseline that rebuilds the database as it is, and `diff` compares
+  two databases as they are. Before, column defaults, foreign key actions
+  (`ON DELETE CASCADE`) and the size of `smallint` columns were lost on every database; on
+  PostgreSQL also unique constraints (made as unique indexes), the type of array, `char(n)`,
+  `json`, `interval`, network and extension columns, `timestamp` precision, names with capital
+  letters (made lower case), and an index's type (`gin`), operator classes, sort order,
+  `INCLUDE` and `NULLS NOT DISTINCT`. A PostgreSQL enum column is now `text` instead of a
+  `varchar` too long to create. Tested on a Keycloak 26.8.2 database: the rebuilt schema is
+  identical. What a baseline still can't carry over is listed under Limitations.
+- `INCLUDE` columns of a PostgreSQL index were taken for key columns; drift checks and the
+  first `generate` now leave them out.
+- Oracle 21 and later: a column default that draws from a sequence
+  (`"SHOP"."ORDERS_SEQ"."NEXTVAL"`) is left out like the other sequence defaults. Before, a schema file read from such a database
+  kept it and wrote a default whose sequence the migration never creates.
 
 ## [0.20.0-rc.3] - 2026-11-26
 

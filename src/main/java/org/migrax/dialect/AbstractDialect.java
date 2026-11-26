@@ -58,15 +58,23 @@ public abstract class AbstractDialect implements Dialect {
     if (o instanceof AlterColumn x) return alterColumn(x);
     if (o instanceof AddPrimaryKey x) return addPrimaryKey(x.table(), x.key());
     if (o instanceof DropPrimaryKey x) return dropPrimaryKey(x.table(), x.constraintName());
+    if (o instanceof AddIndex x && x.index().details().constraint()) {
+      return "ALTER TABLE " + tableName(x.table()) + " ADD CONSTRAINT " + q(x.index().name())
+          + " UNIQUE" + uniqueKeys(x.index());
+    }
     if (o instanceof AddIndex x) {
       return "CREATE " + (x.index().unique() ? "UNIQUE " : "") + "INDEX " + q(x.index().name())
           + " ON " + tableName(x.table()) + " " + indexKeys(x.index());
+    }
+    if (o instanceof DropIndex x && x.constraint()) {
+      return "ALTER TABLE " + tableName(x.table()) + " DROP CONSTRAINT " + q(x.name());
     }
     if (o instanceof DropIndex x) return dropIndex(x.table(), x.name());
     if (o instanceof AddForeignKey x) {
       return "ALTER TABLE " + tableName(x.table()) + " ADD CONSTRAINT " + q(x.fk().name())
           + " FOREIGN KEY (" + join(x.fk().columns()) + ") REFERENCES "
-          + tableName(x.fk().referencedTable()) + " (" + join(x.fk().referencedColumns()) + ")";
+          + tableName(x.fk().referencedTable()) + " (" + join(x.fk().referencedColumns()) + ")"
+          + foreignKeyActions(x.fk());
     }
     if (o instanceof DropForeignKey x) return dropForeignKey(x.table(), x.name());
     if (o instanceof RenameForeignKey x) {
@@ -135,14 +143,45 @@ public abstract class AbstractDialect implements Dialect {
   }
 
   /**
-   * What an index covers, after {@code ON table}: its columns and expressions in parentheses,
-   * then the condition of a partial index.
+   * What an index covers, after {@code ON table}: its access method, its columns and expressions
+   * in parentheses with their options, the columns it includes, and the condition of a partial
+   * index. Only an index read exactly from a database has a method, options or included
+   * columns, so they are written in the SQL of the database they came from.
    */
   protected String indexKeys(SchemaModel.Index index) {
-    String entries = index.columns().stream()
-        .map(entry -> SchemaModel.indexExpression(entry) ? entry : q(entry))
-        .collect(Collectors.joining(", "));
-    return "(" + entries + ")" + (index.where() == null ? "" : " WHERE " + index.where());
+    SchemaModel.IndexDetails details = index.details();
+    List<String> entries = new ArrayList<>();
+    for (int i = 0; i < index.columns().size(); i++) {
+      String entry = index.columns().get(i);
+      String option = details.keyOption(i);
+      entries.add((SchemaModel.indexExpression(entry) ? entry : q(entry))
+          + (option.isEmpty() ? "" : " " + option));
+    }
+    return (details.method() == null ? "" : "USING " + details.method() + " ")
+        + "(" + String.join(", ", entries) + ")"
+        + (details.include().isEmpty() ? "" : " INCLUDE (" + join(details.include()) + ")")
+        + (details.nullsNotDistinct() ? " NULLS NOT DISTINCT" : "")
+        + (index.where() == null ? "" : " WHERE " + index.where());
+  }
+
+  /**
+   * What a unique constraint covers, after {@code UNIQUE}: whether nulls count as equal, its
+   * columns and the columns its index includes.
+   */
+  protected String uniqueKeys(SchemaModel.Index index) {
+    SchemaModel.IndexDetails details = index.details();
+    return (details.nullsNotDistinct() ? " NULLS NOT DISTINCT" : "")
+        + " (" + join(index.columns()) + ")"
+        + (details.include().isEmpty() ? "" : " INCLUDE (" + join(details.include()) + ")");
+  }
+
+  /**
+   * What deleting or changing a referenced row does, after {@code REFERENCES table (columns)};
+   * empty for the database's default.
+   */
+  protected String foreignKeyActions(SchemaModel.ForeignKey key) {
+    return (key.onDelete() == null ? "" : " ON DELETE " + key.onDelete())
+        + (key.onUpdate() == null ? "" : " ON UPDATE " + key.onUpdate());
   }
 
   // ------------------------------------------------------------------ tables and columns

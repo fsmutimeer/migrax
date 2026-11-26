@@ -105,6 +105,23 @@ public class SchemaCatalog {
   }
 
   /**
+   * The exact types of a table's columns whose type has no general equivalent that writes it
+   * back (arrays, network addresses, extension types), by column name as the database spells
+   * it; read for comparing the table with another database read the same way. None by default:
+   * the columns keep their general types.
+   *
+   * @param connection the connection
+   * @param schema the schema read, or null for the connection's default
+   * @param table the table, as the database spells it
+   * @return the types; empty when there are none or they can't be read
+   * @since 0.20.0
+   */
+  public Map<String, String> exactColumnTypes(Connection connection, String schema,
+                                              String table) {
+    return Map.of();
+  }
+
+  /**
    * The exact type of a {@code timestamp} or {@code datetime} column, read for comparing it with
    * another database read the same way, or null to keep the general type (the default).
    *
@@ -133,23 +150,39 @@ public class SchemaCatalog {
   }
 
   /**
-   * What JDBC metadata doesn't tell about an index: which of its entries are expressions, and the
-   * condition of a partial index.
+   * What JDBC metadata doesn't tell about an index: which of its entries are expressions, the
+   * condition of a partial index, which entries are only included, and the rest of how the
+   * index is defined.
    *
    * @param expressions the expression at each 1-based position that indexes one instead of a
    *     column, as the database writes it
    * @param where the condition of a partial index, or null
+   * @param keyCount how many entries are keys; the entries after them are included columns
+   * @param method the access method, or null for the database's default one
+   * @param keyOptions the options after the key at each 1-based position that has any
+   *     ({@code DESC}, an operator class, {@code COLLATE "C"})
+   * @param nullsNotDistinct whether two nulls count as equal for a unique index
+   * @param constraint whether the index belongs to a unique constraint
    * @since 0.20.0
    */
-  public record IndexDefinition(Map<Integer, String> expressions, String where) {
+  public record IndexDefinition(Map<Integer, String> expressions, String where, int keyCount,
+                                String method, Map<Integer, String> keyOptions,
+                                boolean nullsNotDistinct, boolean constraint) {
     public IndexDefinition {
       expressions = Map.copyOf(expressions);
+      keyOptions = Map.copyOf(keyOptions);
+    }
+
+    /** Only the expressions, condition and keys, for a database whose details differ. */
+    public IndexDefinition withoutDetails() {
+      return new IndexDefinition(expressions, where, keyCount, null, Map.of(), false, false);
     }
   }
 
   /**
-   * The table's indexes on expressions or with a condition, by index name as the database spells
-   * it. None by default: the indexes are read as plain column lists.
+   * What the database's catalog tells about the table's indexes beyond JDBC metadata, by index
+   * name as the database spells it (PostgreSQL describes every index). None by default: the
+   * indexes are read as plain column lists.
    *
    * @param connection the connection
    * @param schema the schema read, or null for the connection's default
@@ -179,7 +212,8 @@ public class SchemaCatalog {
   /**
    * A table's foreign key columns, with the columns of
    * {@link DatabaseMetaData#getImportedKeys} ({@code FK_NAME}, {@code FKCOLUMN_NAME},
-   * {@code PKCOLUMN_NAME}, {@code PKTABLE_NAME}, {@code KEY_SEQ}). The default asks the driver.
+   * {@code PKCOLUMN_NAME}, {@code PKTABLE_NAME}, {@code KEY_SEQ}, and {@code DELETE_RULE} and
+   * {@code UPDATE_RULE} when it can tell them). The default asks the driver.
    *
    * @param metadata the connection's metadata
    * @param catalog the connection's catalog

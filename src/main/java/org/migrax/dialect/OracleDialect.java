@@ -67,6 +67,12 @@ public final class OracleDialect extends AbstractDialect {
     return "oracle";
   }
 
+  /** Oracle has ON DELETE only: a changed referenced key is always refused. */
+  @Override
+  protected String foreignKeyActions(SchemaModel.ForeignKey key) {
+    return key.onDelete() == null ? "" : " ON DELETE " + key.onDelete();
+  }
+
   @Override
   public java.util.Optional<String> tableSizeQuery() {
     return java.util.Optional.of("SELECT t.num_rows, (SELECT SUM(bytes) FROM user_segments s "

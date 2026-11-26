@@ -48,8 +48,10 @@ $ migrax diff jdbc:postgresql://staging:5432/shop --url jdbc:postgresql://prod:5
 Same schema: jdbc:postgresql://prod:5432/shop matches jdbc:postgresql://staging:5432/shop.
 ```
 
-Tables, columns and their types, nullability, primary keys, foreign keys, unique constraints,
-indexes, checks, comments and sequences are compared. Migrax's own tables
+Tables, columns and their types, nullability and defaults, primary keys, foreign keys and what
+they do on delete or update, unique constraints, indexes, checks, comments and sequences are
+compared. On PostgreSQL, the exact column types and an index's expressions, condition, type,
+operator classes, sort order and `INCLUDE` columns are compared too. Migrax's own tables
 (`migrax_history` and the others) are left out.
 
 ## Credentials

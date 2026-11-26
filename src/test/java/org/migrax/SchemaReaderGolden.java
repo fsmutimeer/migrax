@@ -268,10 +268,18 @@ final class SchemaReaderGolden {
         // Written as before partial indexes were read, so the files of plain indexes stay valid.
         out.append("  Index[name=").append(index.name()).append(", columns=")
             .append(index.columns()).append(", unique=").append(index.unique())
-            .append(index.where() == null ? "" : ", where=" + index.where()).append("]\n");
+            .append(index.where() == null ? "" : ", where=" + index.where())
+            .append(index.details().equals(SchemaModel.IndexDetails.NONE) ? ""
+                : ", details=" + index.details())
+            .append("]\n");
       }
       for (SchemaModel.ForeignKey key : table.foreignKeys()) {
-        out.append("  ").append(key).append('\n');
+        // Written as before actions were read, so the files of keys without them stay valid.
+        out.append("  ForeignKey[name=").append(key.name()).append(", columns=")
+            .append(key.columns()).append(", referencedTable=").append(key.referencedTable())
+            .append(", referencedColumns=").append(key.referencedColumns())
+            .append(key.onDelete() == null ? "" : ", onDelete=" + key.onDelete())
+            .append(key.onUpdate() == null ? "" : ", onUpdate=" + key.onUpdate()).append("]\n");
       }
       for (SchemaModel.Check check : table.checks()) {
         out.append("  ").append(check).append('\n');

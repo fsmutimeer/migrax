@@ -434,7 +434,7 @@ Reads the database schema and reports manual changes: missing or extra tables, c
 migrax diff <source-url> [--sql] [--json]
 ```
 
-Compares the schema of the source database (for example staging) with the project's database (for example production; set it with `--url`) and lists the changes that would make the project's database match: tables, columns, types, keys, indexes, checks and comments. `--sql` prints them as one SQL script to review. Both must be the same kind of database. Exits with code 2 when they differ. The source's user and password come from `--source-user` and `--source-password-file`, `MIGRAX_SOURCE_USER` and `MIGRAX_SOURCE_PASSWORD`, or the URL itself.
+Compares the schema of the source database (for example staging) with the project's database (for example production; set it with `--url`) and lists the changes that would make the project's database match: tables, columns, types, defaults, keys and what they do on delete, indexes, checks and comments. `--sql` prints them as one SQL script to review. Both must be the same kind of database. Exits with code 2 when they differ. The source's user and password come from `--source-user` and `--source-password-file`, `MIGRAX_SOURCE_USER` and `MIGRAX_SOURCE_PASSWORD`, or the URL itself.
 
 | Option | Meaning |
 |---|---|
