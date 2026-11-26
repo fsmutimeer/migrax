@@ -961,10 +961,42 @@ class CommandsTest {
     assertTrue(imported.out().contains("Flyway is still in the project.")
         && imported.out().contains("  src/main/resources/application.properties:2: "
         + "spring.flyway.enabled: remove it"), imported.out());
+    // V2 waits: a snapshot now would miss its table.
+    assertTrue(imported.out().contains("1 migration(s) are not applied yet, so no snapshot"),
+        imported.out());
+    assertFalse(Files.exists(project.resolve(".migrax/snapshot.json")));
     Result migrate = cli("migrate");
     assertEquals(0, migrate.code(), migrate.all());
     assertTrue(migrate.out().contains("Applied 1 migration(s)"), migrate.out());
     assertEquals("0", query("SELECT COUNT(*) FROM more"));
+
+    Result again = cli("import", "flyway");
+    assertEquals(0, again.code(), again.all());
+    assertTrue(again.out().contains("Saved .migrax/snapshot.json"), again.out());
+    Result generate = cli("generate");
+    assertEquals(0, generate.code(), generate.all());
+    assertTrue(generate.out().contains("create table sample_entity"), generate.out());
+    assertFalse(generate.out().contains("drop"), generate.out());
+  }
+
+  @Test
+  void aFlywayImportWithoutReadableEntitiesStillRecordsTheHistory() throws Exception {
+    setUp();
+    Files.createDirectories(migrations());
+    Files.writeString(migrations().resolve("V1__init.sql"), "CREATE TABLE legacy (id INT);\n");
+    execute("CREATE TABLE legacy (id INT)");
+    execute("CREATE TABLE \"flyway_schema_history\" (\"installed_rank\" INT, \"version\" "
+        + "VARCHAR(50), \"type\" VARCHAR(20), \"script\" VARCHAR(1000), \"success\" BOOLEAN)");
+    execute("INSERT INTO \"flyway_schema_history\" VALUES (1, '1', 'SQL', 'V1__init.sql', TRUE)");
+    Files.writeString(project.resolve("src/main/resources/application.properties"),
+        "spring.datasource.url=" + url + "\nmigrax.extractor=no-such-reader\n");
+
+    Result imported = cli("import", "flyway");
+    assertEquals(0, imported.code(), imported.all());
+    assertTrue(imported.all().contains("Could not read the entities, so no snapshot is saved"),
+        imported.all());
+    assertTrue(imported.out().contains("Recorded 1 migration(s)"), imported.out());
+    assertFalse(Files.exists(project.resolve(".migrax/snapshot.json")));
   }
 
   @Test
@@ -1009,6 +1041,80 @@ class CommandsTest {
     String baseline = Files.readString(migrations().resolve("0001_liquibase_baseline.sql"));
     assertTrue(baseline.contains("level integer DEFAULT 3"), baseline);
     assertTrue(baseline.contains("REFERENCES audit_parent (id) ON DELETE CASCADE"), baseline);
+  }
+
+  @Test
+  void anImportKeepsWhatTheDatabaseHasInItsOwnWay() throws Exception {
+    setUp();
+    existingDatabaseWithoutMigrations();
+    execute("CREATE TABLE DATABASECHANGELOG (ID VARCHAR(255), AUTHOR VARCHAR(255))");
+    // Stricter and narrower than the entity, a column and a table no entity maps, and an index
+    // written by hand: none of them are the entities' business.
+    execute("ALTER TABLE sample_entity ALTER COLUMN name SET DATA TYPE VARCHAR(100)");
+    execute("ALTER TABLE sample_entity ALTER COLUMN name SET NOT NULL");
+    execute("ALTER TABLE sample_entity ADD COLUMN legacy_flag INT");
+    execute("CREATE TABLE legacy_jobs (id INT PRIMARY KEY)");
+    execute("CREATE INDEX idx_sample_name ON sample_entity (name)");
+
+    Result imported = cli("import", "liquibase");
+    assertEquals(0, imported.code(), imported.all());
+    assertTrue(imported.out().contains("Saved .migrax/snapshot.json"), imported.out());
+    assertTrue(imported.out().contains("should find no changes"), imported.out());
+    assertTrue(Files.exists(project.resolve(".migrax/history/0001_liquibase_baseline.json")));
+
+    Result generate = cli("generate");
+    assertEquals(0, generate.code(), generate.all());
+    assertTrue(generate.out().contains("No changes detected."), generate.out());
+    Result drift = cli("drift");
+    assertEquals(0, drift.code(), drift.all());
+    assertTrue(drift.out().contains("difference(s) the database already had"), drift.out());
+    Result entities = cli("drift", "--entities");
+    assertEquals(2, entities.code(), entities.all());
+    assertTrue(entities.out().contains("legacy_jobs"), entities.out());
+    Result verify = cli("verify");
+    assertEquals(0, verify.code(), verify.all());
+    assertTrue(verify.out().contains("structural comparison"), verify.out());
+    Result report = cli("report", "--json", "--html",
+        project.resolve("report.html").toString());
+    assertEquals(0, report.code(), report.all());
+    assertFalse(report.out().contains("legacy_jobs"), report.out());
+    Files.writeString(project.resolve("migrax.properties"),
+        "migrax.environments.prod.url=" + url + "\n");
+    Result environments = cli("environments");
+    assertFalse(environments.out().contains("legacy_jobs"), environments.out());
+    Files.delete(project.resolve("migrax.properties"));
+
+    // Later entity changes are migrations as usual, and the differences stay known.
+    Path snapshot = project.resolve(".migrax/snapshot.json");
+    org.migrax.model.SchemaModel model = org.migrax.diff.SnapshotStore.load(snapshot);
+    org.migrax.diff.SnapshotStore.save(snapshot, new org.migrax.model.SchemaModel(
+        model.tables().stream().map(t -> new org.migrax.model.SchemaModel.Table(t.name(),
+            t.columns().stream().filter(c -> !c.name().equalsIgnoreCase("name")).toList(),
+            t.primaryKey(), t.indexes(), t.foreignKeys(), t.checks(), t.comment())).toList(),
+        model.sequences()), "h2");
+    assertFalse(org.migrax.diff.SnapshotStore.knownDifferences(snapshot).isEmpty());
+    Result added = cli("plan");
+    assertTrue(added.out().contains("add column sample_entity.name"), added.out());
+  }
+
+  @Test
+  void anImportLeavesWhatTheDatabaseLacksToGenerate() throws Exception {
+    setUp();
+    existingDatabaseWithoutMigrations();
+    execute("CREATE TABLE DATABASECHANGELOG (ID VARCHAR(255), AUTHOR VARCHAR(255))");
+    execute("DROP TABLE sample_entity");
+    execute("CREATE TABLE legacy_jobs (id INT PRIMARY KEY)");
+
+    Result imported = cli("import", "liquibase");
+    assertEquals(0, imported.code(), imported.all());
+    assertTrue(imported.out().contains("It writes 1 change(s)"), imported.out());
+    Result generate = cli("generate");
+    assertEquals(0, generate.code(), generate.all());
+    assertTrue(generate.out().contains("create table sample_entity"), generate.out());
+    assertFalse(generate.out().contains("legacy_jobs"), generate.out());
+    assertEquals(0, cli("migrate").code());
+    Result drift = cli("drift");
+    assertEquals(0, drift.code(), drift.all());
   }
 
   @Test

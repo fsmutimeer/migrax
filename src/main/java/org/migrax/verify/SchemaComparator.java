@@ -33,6 +33,31 @@ public final class SchemaComparator {
     public String toString() {
       return object + ": " + detail;
     }
+
+    /**
+     * The difference as a snapshot records it: kind, object and detail.
+     *
+     * @since 0.20.0
+     */
+    public List<String> parts() {
+      return List.of(kind, object, detail);
+    }
+  }
+
+  /**
+   * The differences that are not known: those recorded in the snapshot when Migrax adopted the
+   * database ({@code migrax import}) were already there and are left out.
+   *
+   * @param known each known difference as its {@link Difference#parts()}
+   * @since 0.20.0
+   */
+  public static List<Difference> withoutKnown(List<Difference> differences,
+                                              List<List<String>> known) {
+    if (known.isEmpty()) {
+      return differences;
+    }
+    Set<List<String>> skip = new HashSet<>(known);
+    return differences.stream().filter(d -> !skip.contains(d.parts())).toList();
   }
 
   /**

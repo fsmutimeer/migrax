@@ -78,6 +78,7 @@ final class DriftCheck {
       return List.of();
     }
     SchemaModel expected = Json.parse(snapshot);
+    List<List<String>> known = Json.knownDifferences(snapshot);
     List<SchemaComparator.Difference> differences = new ArrayList<>();
     try (Connection connection = dataSource.getConnection()) {
       String dialect = Json.dialect(snapshot);
@@ -85,8 +86,9 @@ final class DriftCheck {
         dialect = Dialects.forConnection(connection).map(Dialect::id).orElse(null);
       }
       for (String schema : schemas(settings)) {
-        for (SchemaComparator.Difference difference : SchemaComparator.compare(expected,
-            DatabaseSchemaReader.read(connection, schema), dialect)) {
+        for (SchemaComparator.Difference difference : SchemaComparator.withoutKnown(
+            SchemaComparator.compare(expected, DatabaseSchemaReader.read(connection, schema),
+                dialect), known)) {
           differences.add(schema == null ? difference : new SchemaComparator.Difference(
               difference.kind(), schema + "." + difference.object(), difference.detail()));
         }

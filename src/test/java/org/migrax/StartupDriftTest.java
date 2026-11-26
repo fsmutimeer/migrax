@@ -128,6 +128,26 @@ class StartupDriftTest {
   }
 
   @Test
+  void differencesKnownWhenTheDatabaseWasAdoptedAreLeftOut() throws Exception {
+    packageSnapshot("META-INF/migrax/snapshot.json");
+    StartupMigrations.migrate(dataSource, Map.of(), loader);
+    execute("ALTER TABLE note ADD COLUMN extra INT");
+    execute("CREATE TABLE manual (id INT)");
+    List<?> found = check("warn");
+    assertEquals(2, found.size());
+    org.migrax.verify.SchemaComparator.Difference known = found.stream()
+        .map(org.migrax.verify.SchemaComparator.Difference.class::cast)
+        .filter(d -> d.toString().toLowerCase().contains("manual")).findFirst().orElseThrow();
+    Path file = classes.resolve("META-INF/migrax/snapshot.json");
+    Files.writeString(file, Json.write(Json.parse(Files.readString(file)), "h2", null, null,
+        List.of(known.parts())));
+
+    List<?> left = check("warn");
+    assertEquals(1, left.size(), left.toString());
+    assertTrue(left.get(0).toString().toLowerCase().contains("extra"), left.toString());
+  }
+
+  @Test
   void failStopsTheStartWithTheDifferences() throws Exception {
     packageSnapshot("META-INF/migrax/snapshot.json");
     StartupMigrations.migrate(dataSource, Map.of(), loader);

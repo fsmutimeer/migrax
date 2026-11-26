@@ -97,7 +97,11 @@ flyway: records every migration in flyway_schema_history as applied, so Migrax c
 Flyway stopped; `V*__` and `R__` files keep working. liquibase: writes a baseline migration with
 the current schema and records it. Then it lists the dependencies, build plugins and settings of
 Flyway or Liquibase still in the project, each with its file and line, so you can remove them.
-Afterwards run `migrax generate` to start managing changes. See
+With entities, it also saves the snapshot: the entities, as far as the database has them. The
+next `migrax generate` then writes only what the database lacks and later entity changes; it
+never undoes what the database has in its own way. Differences between the entities and the
+database are recorded there, and drift checks leave them out (`migrax drift --entities` lists
+them). See
 [Switching from Flyway or Liquibase](../guides/switching-tools.md).
 
 | Option | Meaning |
@@ -408,7 +412,7 @@ Starts a throwaway database (H2, HSQLDB and Derby in memory, Docker for other en
 migrax drift [--entities] [--json]
 ```
 
-Reads the database schema and reports manual changes: missing or extra tables, columns, keys and unique constraints, nullability and type differences. Compares with the snapshot (what migrations produce) or, with `--entities`, the entities. Exits with code 2 when drift is found.
+Reads the database schema and reports manual changes: missing or extra tables, columns, keys and unique constraints, nullability and type differences. Compares with the snapshot (what migrations produce) or, with `--entities`, the entities. Differences the database already had when `migrax import` adopted it are left out, except with `--entities`. Exits with code 2 when drift is found.
 
 | Option | Meaning |
 |---|---|

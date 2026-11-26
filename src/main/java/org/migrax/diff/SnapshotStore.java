@@ -5,6 +5,7 @@ import org.migrax.util.Json;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 
 /**
  * The entity-model snapshot in {@code .migrax/snapshot.json}, plus the model after each
@@ -37,17 +38,17 @@ public final class SnapshotStore {
   }
 
   public static void save(Path path, SchemaModel model) throws Exception {
-    Json.write(path, model);
+    save(path, model, null, null, null);
   }
 
   public static void save(Path path, SchemaModel model, String dialect) throws Exception {
-    Json.write(path, model, dialect);
+    save(path, model, dialect, null, null);
   }
 
   /** Saves the snapshot with the dialect and naming strategy it was generated with. */
   public static void save(Path path, SchemaModel model, String dialect, String naming)
       throws Exception {
-    Json.write(path, model, dialect, naming);
+    save(path, model, dialect, naming, null);
   }
 
   /**
@@ -58,7 +59,34 @@ public final class SnapshotStore {
    */
   public static void save(Path path, SchemaModel model, String dialect, String naming,
                           String server) throws Exception {
-    Json.write(path, model, dialect, naming, server);
+    // The differences recorded when Migrax adopted the database stay known.
+    Json.write(path, model, dialect, naming, server, knownDifferences(path));
+  }
+
+  /**
+   * Saves the snapshot of a database Migrax adopts, with the differences between it and the
+   * entities that the database already had, so drift checks don't report them.
+   *
+   * @param known each difference as its kind, object and detail
+   * @since 0.20.0
+   */
+  public static void save(Path path, SchemaModel model, String dialect, String naming,
+                          String server, List<List<String>> known) throws Exception {
+    Json.write(path, model, dialect, naming, server, known);
+  }
+
+  /**
+   * The differences recorded in a snapshot file when its database was adopted; empty when the
+   * file is missing, has none or can't be read.
+   *
+   * @since 0.20.0
+   */
+  public static List<List<String>> knownDifferences(Path path) {
+    try {
+      return Files.isRegularFile(path) ? Json.knownDifferences(Files.readString(path)) : List.of();
+    } catch (Exception e) {
+      return List.of(); // merge conflicts or a broken file: reported where it is loaded
+    }
   }
 
   /**
