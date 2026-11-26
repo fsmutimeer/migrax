@@ -289,8 +289,7 @@ final class SchemaFile {
           : new SchemaModel.PrimaryKey(t.primaryKey().columns(),
               own(t.primaryKey().constraintName(), primaryKeyName(t)));
       List<SchemaModel.Index> indexes = t.indexes().stream()
-          .map(i -> new SchemaModel.Index(own(i.name(), indexName(t.name(), i)), i.columns(),
-              i.unique())).toList();
+          .map(i -> i.withName(own(i.name(), indexName(t.name(), i)))).toList();
       List<SchemaModel.ForeignKey> keys = t.foreignKeys().stream()
           .map(k -> new SchemaModel.ForeignKey(own(k.name(), foreignKeyName(t.name(), k)),
               k.columns(), k.referencedTable(), k.referencedColumns())).toList();
@@ -325,8 +324,9 @@ final class SchemaFile {
       }
       List<SchemaModel.Index> indexes = renamed(t.indexes(), i -> !i.name().equals(
           indexName(t.name(), i)) ? i : old.indexes().stream()
-          .filter(o -> o.unique() == i.unique() && same(o.columns(), i.columns()))
-          .findFirst().map(o -> new SchemaModel.Index(o.name(), i.columns(), i.unique()))
+          .filter(o -> o.unique() == i.unique() && same(o.columns(), i.columns())
+              && java.util.Objects.equals(o.where(), i.where()))
+          .findFirst().map(o -> i.withName(o.name()))
           .orElse(i));
       List<SchemaModel.ForeignKey> keys = renamed(t.foreignKeys(), k -> !k.name().equals(
           foreignKeyName(t.name(), k)) ? k : old.foreignKeys().stream()

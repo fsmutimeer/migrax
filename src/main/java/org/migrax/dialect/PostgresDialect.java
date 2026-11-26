@@ -10,7 +10,9 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
@@ -184,7 +186,7 @@ public class PostgresDialect extends AbstractDialect {
   public String renderOnline(org.migrax.ops.Operation operation) {
     if (operation instanceof org.migrax.ops.AddIndex x) {
       return "CREATE " + (x.index().unique() ? "UNIQUE " : "") + "INDEX CONCURRENTLY "
-          + q(x.index().name()) + " ON " + q(x.table()) + " (" + join(x.index().columns()) + ")";
+          + q(x.index().name()) + " ON " + q(x.table()) + " " + indexKeys(x.index());
     }
     if (operation instanceof org.migrax.ops.AddUnique x) {
       return "CREATE UNIQUE INDEX CONCURRENTLY " + q(x.name()) + " ON " + q(x.table())
@@ -401,6 +403,39 @@ public class PostgresDialect extends AbstractDialect {
           + "'r' AND a.attnum > 0 AND n.nspname = " + namespace, schema, schema)) {
         details.addComment(row[0], row[1], row[2]);
       }
+    }
+
+    /**
+     * From {@code pg_index}: an entry whose {@code indkey} is 0 is an expression, which
+     * {@code pg_get_indexdef} writes out; {@code indpred} holds a partial index's condition.
+     */
+    @Override
+    public Map<String, IndexDefinition> indexDefinitions(Connection connection, String schema,
+                                                         String table) {
+      String namespace = schema == null ? "current_schema()" : "?";
+      Map<String, Map<Integer, String>> expressions = new LinkedHashMap<>();
+      Map<String, String> conditions = new LinkedHashMap<>();
+      for (String[] row : query(connection, "SELECT i.relname, k.n, "
+          + "pg_get_indexdef(x.indexrelid, k.n, true), x.indkey[k.n - 1] = 0, "
+          + "pg_get_expr(x.indpred, x.indrelid, true) FROM pg_index x "
+          + "JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid "
+          + "JOIN pg_namespace n ON n.oid = t.relnamespace "
+          + "CROSS JOIN LATERAL generate_series(1, x.indnkeyatts) AS k(n) "
+          + "WHERE (x.indexprs IS NOT NULL OR x.indpred IS NOT NULL) AND t.relname = ? "
+          + "AND n.nspname = " + namespace + " ORDER BY 1, 2", table, schema)) {
+        Map<Integer, String> entries =
+            expressions.computeIfAbsent(row[0], name -> new LinkedHashMap<>());
+        if ("t".equals(row[3]) || "true".equals(row[3])) {
+          entries.put(Integer.valueOf(row[1]), row[2]);
+        }
+        if (row[4] != null) {
+          conditions.put(row[0], row[4]);
+        }
+      }
+      Map<String, IndexDefinition> definitions = new LinkedHashMap<>();
+      expressions.forEach((name, entries) ->
+          definitions.put(name, new IndexDefinition(entries, conditions.get(name))));
+      return definitions;
     }
 
     /** Objects with an extension dependency ({@code deptype 'e'}) in {@code pg_depend}. */

@@ -10,6 +10,15 @@ All notable changes to Migrax are listed here. The format follows
 - Checked on Neon (PostgreSQL 17). Migrations need the connection string without `-pooler`:
   Neon's pooler can lose the lock Migrax holds while it migrates.
 
+### Fixed
+- PostgreSQL and YugabyteDB: indexes on expressions (`(lower(email))`) and partial indexes
+  (`... WHERE deleted_at IS NULL`) read from an existing database keep their expressions and
+  conditions. Before, an expression was written as a quoted column name, so the baseline
+  written by `import liquibase` or the first `generate` failed to run on an empty database,
+  and a partial index lost its condition, also in `diff`, which then missed the difference.
+  Index types such as `gin`, operator classes and `INCLUDE` columns are still not read
+  (see Limitations).
+
 ## [0.20.0-rc.3] - 2026-11-26
 
 Release candidate for 0.20.0, for testing.

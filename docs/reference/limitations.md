@@ -18,6 +18,21 @@ in places: they share one `hibernate_sequence` between entities, for example.
 the same way, with Hibernate's naming rules. If your provider names tables or columns differently, set
 the names in your entities (`@Table`, `@Column`) or check the generated migrations.
 
+## Reading an existing database
+
+These apply where Migrax reads the schema of a database: `import`, `diff`, drift checks and
+the first `generate` of a project.
+
+**Index types, operator classes, `INCLUDE` columns and sort order.** An index is read as its
+columns, expressions and condition (PostgreSQL and YugabyteDB keep expressions and partial
+index conditions). A `gin`, `gist` or other non-default index, `gin_trgm_ops` and similar
+operator classes, `INCLUDE (...)` columns and `DESC` are not told apart, so a baseline creates
+such an index as a plain one on the same columns. Change those lines in the baseline before you
+run it on a new database.
+
+**Foreign key actions** such as `ON DELETE CASCADE` are not read. Add them to the baseline the
+same way.
+
 ## Reading a schema file
 
 **Sequences, tables in another schema, and MySQL's `ON UPDATE CURRENT_TIMESTAMP`** in a

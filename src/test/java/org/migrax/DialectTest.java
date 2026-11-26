@@ -146,6 +146,21 @@ class DialectTest {
     assertSame(postgres, postgres.forServer(16, 4));
   }
 
+  @Test void writesIndexExpressionsAsTheyAreAndThePartialIndexCondition() {
+    var index = new SchemaModel.Index("idx_attr_value",
+        List.of("NAME", "(substr(value, 1, 255))"), false, "value IS NOT NULL");
+    var add = new org.migrax.ops.AddIndex("client_attributes", index);
+    assertEquals("CREATE INDEX idx_attr_value ON client_attributes "
+        + "(NAME, (substr(value, 1, 255))) WHERE value IS NOT NULL",
+        new PostgresDialect().render(add));
+    assertEquals("CREATE INDEX CONCURRENTLY idx_attr_value ON client_attributes "
+        + "(NAME, (substr(value, 1, 255))) WHERE value IS NOT NULL",
+        new PostgresDialect().renderOnline(add));
+    assertEquals("CREATE INDEX idx_plain ON users (email)", new PostgresDialect().render(
+        new org.migrax.ops.AddIndex("users",
+            new SchemaModel.Index("idx_plain", List.of("email"), false))));
+  }
+
   @Test void writesPlainIdentifiersUnquotedAndQuotesReservedWords() {
     var plain = new AddColumn("users", column("display_name", "varchar", true, 100));
     assertEquals("ALTER TABLE users ADD COLUMN display_name varchar(100)",

@@ -82,6 +82,7 @@ public final class Json {
         b.append(NL).append("        {\"name\":").append(q(x.name()))
             .append(",\"columns\":").append(arr(x.columns()))
             .append(",\"unique\":").append(x.unique())
+            .append(x.where() == null ? "" : ",\"where\":" + q(x.where()))
             .append('}').append(j + 1 < t.indexes().size() ? "," : "");
       }
       b.append(t.indexes().isEmpty() ? "" : NL + "      ").append("],").append(NL);
@@ -246,7 +247,8 @@ public final class Json {
         ix.add(new SchemaModel.Index(
             str(x, "name"),
             strings((List<?>) x.get("columns")),
-            bool(x, "unique")));
+            bool(x, "unique"),
+            nullableStr(x, "where")));
       }
       List<SchemaModel.ForeignKey> fk = new ArrayList<>();
       for (Object fo : list(t, "foreignKeys")) {

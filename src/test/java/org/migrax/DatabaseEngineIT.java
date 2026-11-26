@@ -416,9 +416,51 @@ class DatabaseEngineIT {
         container.url(), container.user(), container.password(), true, validate)) {
       HibernateValidationTest.persistAndQuery(factory, !validate, !yugabyte(container));
     }
+    addExpressionAndPartialIndexes(container);
     exerciseDiff(container);
     exerciseClean(container);
     exerciseApi(container);
+  }
+
+  /**
+   * PostgreSQL and YugabyteDB: indexes on expressions and partial indexes, as Keycloak's schema
+   * has them, are read with their expressions and conditions, so the rebuild in
+   * {@link #exerciseDiff} must make them again exactly.
+   */
+  private static void addExpressionAndPartialIndexes(Database database) throws Exception {
+    try (Connection connection = database.connect()) {
+      String id = org.migrax.dialect.Dialects.forConnection(connection).orElseThrow().id();
+      if (!id.equals("postgresql") && !id.equals("yugabytedb")) {
+        return;
+      }
+      try (Statement statement = connection.createStatement()) {
+        statement.execute("CREATE INDEX idx_customer_name_start "
+            + "ON customer (id, substr(full_name, 1, 10))");
+        statement.execute("CREATE INDEX idx_customer_named ON customer (id) "
+            + "WHERE full_name IS NOT NULL");
+        statement.execute("CREATE UNIQUE INDEX uk_customer_real_name "
+            + "ON customer (full_name) WHERE full_name <> 'unknown'");
+        // PostgreSQL writes a CASE expression back on several lines.
+        statement.execute("CREATE INDEX idx_customer_case "
+            + "ON customer ((CASE WHEN id > 0 THEN 1 ELSE 2 END))");
+      }
+      var indexes = org.migrax.plugin.DatabaseSchemaReader.read(connection).table("customer")
+          .indexes();
+      var byName = indexes.stream().collect(java.util.stream.Collectors.toMap(
+          org.migrax.model.SchemaModel.Index::name, index -> index));
+      assertEquals(new org.migrax.model.SchemaModel.Index("idx_customer_name_start",
+          List.of("id", "(substr(full_name::text, 1, 10))"), false, null),
+          byName.get("idx_customer_name_start"), id);
+      assertEquals(new org.migrax.model.SchemaModel.Index("idx_customer_named",
+          List.of("id"), false, "full_name IS NOT NULL"), byName.get("idx_customer_named"), id);
+      assertEquals(new org.migrax.model.SchemaModel.Index("uk_customer_real_name",
+          List.of("full_name"), true, "full_name::text <> 'unknown'::text"),
+          byName.get("uk_customer_real_name"), id);
+      String caseEntry = byName.get("idx_customer_case").columns().get(0);
+      org.junit.jupiter.api.Assertions.assertTrue(
+          org.migrax.model.SchemaModel.indexExpression(caseEntry) && caseEntry.contains("CASE"),
+          id + ": " + caseEntry);
+    }
   }
 
   /**

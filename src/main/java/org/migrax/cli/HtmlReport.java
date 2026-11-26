@@ -293,7 +293,8 @@ final class HtmlReport {
     List<String> extras = new ArrayList<>();
     for (SchemaModel.Index index : table.indexes()) {
       extras.add((index.unique() ? "Unique index " : "Index ") + "<code>" + esc(index.name())
-          + "</code> (" + esc(String.join(", ", index.columns())) + ")");
+          + "</code> (" + esc(String.join(", ", index.columns())) + ")"
+          + (index.where() == null ? "" : " WHERE " + esc(index.where())));
     }
     for (SchemaModel.ForeignKey foreignKey : table.foreignKeys()) {
       extras.add("Foreign key <code>" + esc(foreignKey.name()) + "</code> ("

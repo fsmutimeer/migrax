@@ -25,6 +25,21 @@ class JsonTest {
   }
 
   @Test
+  void roundTripsIndexExpressionsAndConditionsAndLeavesPlainIndexesAsBefore() {
+    var partial = new SchemaModel.Index("idx_named",
+        List.of("id", "(lower(name))"), true, "name <> 'it''s'");
+    var plain = new SchemaModel.Index("idx_plain", List.of("id"), false);
+    var schema = new SchemaModel(List.of(new SchemaModel.Table(
+        "users", List.of(), null, List.of(partial, plain), List.of())));
+
+    String json = Json.write(schema);
+
+    assertEquals(List.of(partial, plain), Json.parse(json).table("users").indexes());
+    org.junit.jupiter.api.Assertions.assertTrue(
+        json.contains("{\"name\":\"idx_plain\",\"columns\":[\"id\"],\"unique\":false}"), json);
+  }
+
+  @Test
   void readsSnapshotsWithoutPrimaryKeyConstraintName() {
     String oldSnapshot = """
         {"tables":[{"name":"users","columns":[],"primaryKey":{"columns":["id"]},

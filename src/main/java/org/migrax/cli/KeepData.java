@@ -198,7 +198,8 @@ final class KeepData {
     }
     table.columns().stream().filter(SchemaModel.Column::unique)
         .forEach(c -> candidates.add(List.of(c.name())));
-    table.indexes().stream().filter(SchemaModel.Index::unique)
+    // A partial unique index is unique only among the rows its condition selects.
+    table.indexes().stream().filter(index -> index.unique() && index.where() == null)
         .forEach(index -> candidates.add(index.columns()));
     for (List<String> names : candidates) {
       List<SchemaModel.Column> columns = names.stream().map(table::column).toList();
