@@ -47,6 +47,12 @@ final class EnvironmentsCommand implements Command {
       return new Report(environment, reached, error, List.of(), null, null, null);
     }
 
+    /** Without the differences the database had when Migrax adopted it. */
+    Report withoutKnown(List<List<String>> known) {
+      return drift == null ? this : new Report(environment, reached, error, rows, last,
+          SchemaComparator.withoutKnown(drift, known), driftNote);
+    }
+
     /** Versioned migrations in this state; repeatable ones are counted nowhere here. */
     List<String> versions(State state) {
       return rows.stream().filter(row -> row.state() == state)
@@ -118,8 +124,10 @@ final class EnvironmentsCommand implements Command {
     SchemaModel snapshot = args.flag("--no-drift") || !Files.exists(project.snapshot()) ? null
         : SnapshotStore.load(project.snapshot());
     String noDrift = args.flag("--no-drift") ? "not checked" : "no snapshot";
+    List<List<String>> known = SnapshotStore.knownDifferences(project.snapshot());
     List<Report> reports = ask(context, project, environments, migrations, snapshot, noDrift,
-        timeout(args), args.option("--timeout", "30s"));
+        timeout(args), args.option("--timeout", "30s")).stream()
+        .map(report -> report.withoutKnown(known)).toList();
 
     if (args.flag("--json")) {
       out.println(JsonOut.write(JsonOut.object("migrations", project.displayMigrations(),

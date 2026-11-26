@@ -73,6 +73,15 @@ class MigraxTest {
     assertFalse(validation.valid());
     assertTrue(validation.problems().toString().contains("title"),
         validation.problems().toString());
+    // A difference recorded when Migrax adopted the database is not a problem.
+    String missing = validation.problems().stream().filter(p -> p.contains("title"))
+        .findFirst().orElseThrow();
+    org.migrax.diff.SnapshotStore.save(project.resolve(".migrax/snapshot.json"),
+        org.migrax.model.SchemaModel.empty(), "h2", null, null, List.of(List.of(
+            "missing_column", missing.substring(0, missing.indexOf(": ")),
+            "column is missing from the database")));
+    assertTrue(migrax.validate().problems().stream().noneMatch(p -> p.contains("title")),
+        migrax.validate().problems().toString());
   }
 
   @Test

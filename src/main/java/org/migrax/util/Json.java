@@ -42,6 +42,18 @@ public final class Json {
    * @param server database server version the SQL was written for, or null
    */
   public static String write(SchemaModel m, String dialect, String naming, String server) {
+    return write(m, dialect, naming, server, List.of());
+  }
+
+  /**
+   * As {@link #write(SchemaModel, String, String, String)}, with the differences between the
+   * entities and the database that were known when Migrax adopted it, one per line.
+   *
+   * @param known each difference as its kind, object and detail
+   * @since 0.20.0
+   */
+  public static String write(SchemaModel m, String dialect, String naming, String server,
+                             List<List<String>> known) {
     StringBuilder b = new StringBuilder("{").append(NL);
     if (dialect != null) {
       b.append("  \"dialect\": ").append(q(dialect)).append(",").append(NL);
@@ -128,13 +140,41 @@ public final class Json {
       }
       b.append('}').append(i + 1 < m.sequences().size() ? "," : "");
     }
-    b.append(m.sequences().isEmpty() ? "" : NL + "  ").append("]").append(NL);
+    b.append(m.sequences().isEmpty() ? "" : NL + "  ").append("]");
+    if (!known.isEmpty()) {
+      b.append(",").append(NL).append("  \"knownDifferences\": [");
+      for (int i = 0; i < known.size(); i++) {
+        b.append(NL).append("    ").append(arr(known.get(i)))
+            .append(i + 1 < known.size() ? "," : "");
+      }
+      b.append(NL).append("  ]");
+    }
+    b.append(NL);
     return b.append("}").append(NL).toString();
   }
 
   /** The dialect recorded in a snapshot, or null. */
   public static String dialect(String json) {
     return rootString(json, "dialect");
+  }
+
+  /**
+   * The differences recorded in a snapshot by {@link #write(SchemaModel, String, String, String,
+   * List)}, each as its kind, object and detail; empty when there are none.
+   *
+   * @since 0.20.0
+   */
+  public static List<List<String>> knownDifferences(String json) {
+    Object root = new Parser(json).parse();
+    List<List<String>> known = new ArrayList<>();
+    if (root instanceof Map<?, ?> map) {
+      for (Object entry : list(map, "knownDifferences")) {
+        if (entry instanceof List<?> parts && parts.size() == 3) {
+          known.add(parts.stream().map(String::valueOf).toList());
+        }
+      }
+    }
+    return known;
   }
 
   /** A top-level string field of a snapshot, such as "dialect" or "naming", or null. */
@@ -214,8 +254,14 @@ public final class Json {
 
   public static void write(Path p, SchemaModel m, String dialect, String naming, String server)
       throws Exception {
+    write(p, m, dialect, naming, server, List.of());
+  }
+
+  /** Writes the snapshot with the known differences; see {@link #knownDifferences(String)}. */
+  public static void write(Path p, SchemaModel m, String dialect, String naming, String server,
+                           List<List<String>> known) throws Exception {
     Files.createDirectories(p.getParent());
-    Files.writeString(p, write(m, dialect, naming, server));
+    Files.writeString(p, write(m, dialect, naming, server, known));
   }
 
   public static SchemaModel read(Path p) throws Exception {

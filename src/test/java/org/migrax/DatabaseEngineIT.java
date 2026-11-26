@@ -408,6 +408,14 @@ class DatabaseEngineIT {
               org.migrax.diff.DatabaseBaseline.align(hibernate, fromDatabase, dialect),
               List.of(), List.of()).stream().map(dialect::render).toList(),
           dialect.id() + ": first generate with Hibernate's mapping");
+      // migrax import adopts a database: one built from the entities has no differences to
+      // record and nothing left for the next generate.
+      var adopted = org.migrax.diff.DatabaseBaseline.adopted(previous, expected, dialect);
+      assertEquals(List.of(), org.migrax.verify.SchemaComparator.compare(adopted, actual,
+          dialect.id()).stream().map(Object::toString).toList(), dialect.id() + ": adopted");
+      assertEquals(List.of(), new org.migrax.diff.DiffEngine().diff(adopted,
+              org.migrax.diff.DatabaseBaseline.align(expected, adopted, dialect)).stream()
+          .map(dialect::render).toList(), dialect.id() + ": generate after an import");
     }
     // Hibernate's validator rejects the integer row-id columns its own SQLite dialect creates
     // for Long ids; on SQLite, saving and loading rows is the proof.

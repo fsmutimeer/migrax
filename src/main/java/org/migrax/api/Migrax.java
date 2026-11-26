@@ -299,7 +299,9 @@ public final class Migrax {
    * no entity maps are allowed (other code may use them); a NOT NULL column without a default
    * that no entity maps is a problem, because the application's inserts would fail. The entities are read
    * through the application's own JPA provider (Hibernate, EclipseLink or OpenJPA) when it is
-   * on the class path, otherwise from their annotations.
+   * on the class path, otherwise from their annotations. Differences the database already had
+   * when {@code migrax import} adopted it, recorded in the project's snapshot, are not
+   * problems.
    *
    * <p>The entity package is the one passed to {@link Builder#entities}; without it, the same
    * one the {@code migrax} command uses ({@code migrax.package}, else the Maven groupId).
@@ -333,8 +335,9 @@ public final class Migrax {
       for (String schema : schemasOrDefault()) {
         use(connection, schema);
         SchemaModel actual = DatabaseSchemaReader.read(connection);
-        for (SchemaComparator.Difference difference
-            : SchemaComparator.compare(expected.model(), actual, dialect.id())) {
+        for (SchemaComparator.Difference difference : SchemaComparator.withoutKnown(
+            SchemaComparator.compare(expected.model(), actual, dialect.id()),
+            SnapshotStore.knownDifferences(snapshot))) {
           if (!harmless(difference, actual)) {
             problems.add((schema == null ? "" : schema + ": ") + difference);
           }

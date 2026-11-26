@@ -208,6 +208,70 @@ public final class DatabaseBaseline {
   }
 
   /**
+   * The snapshot of a database Migrax adopts from another tool ({@code migrax import}): the
+   * entities, as far as the database already has them. Entity tables, columns, non-unique
+   * indexes and sequences the database lacks are left out, so the next {@code generate} creates
+   * them, together with the foreign keys on them. Everything else is the entities' version: a
+   * table, column or constraint the database has in its own way (a stricter {@code NOT NULL},
+   * another size, a hand-written index, a table no entity maps) stays as it is, and only later
+   * entity changes become migrations. Unique indexes, checks and foreign keys between what the
+   * database has are taken as the entities have them, so they are never generated: they would
+   * have to hold for the data already there.
+   *
+   * @param database the database as {@link #read(Connection, String, SchemaModel)} reads it
+   * @since 0.20.0
+   */
+  public static SchemaModel adopted(SchemaModel database, SchemaModel entities, Dialect dialect) {
+    SchemaModel aligned = align(entities, database, dialect);
+    List<SchemaModel.Table> tables = new java.util.ArrayList<>();
+    for (SchemaModel.Table table : aligned.tables()) {
+      SchemaModel.Table found = entityTable(database, table.name());
+      if (found == null) {
+        continue;
+      }
+      List<SchemaModel.Column> columns = table.columns().stream()
+          .filter(c -> entityColumn(found, c.name()) != null).toList();
+      java.util.Set<String> kept = new java.util.HashSet<>();
+      columns.forEach(c -> kept.add(bareKey(c.name())));
+      // An index expression, in parentheses, uses columns the table has.
+      java.util.function.Predicate<List<String>> existing = names -> names.stream()
+          .allMatch(n -> n.startsWith("(") || kept.contains(bareKey(n)));
+      // A key on a column the database lacks: the database's own key, when it uses columns the
+      // snapshot has, so generate changes it with the new column; else the entity's.
+      SchemaModel.PrimaryKey primaryKey = table.primaryKey() == null
+          || existing.test(table.primaryKey().columns()) || found.primaryKey() == null
+          || !existing.test(found.primaryKey().columns()) ? table.primaryKey()
+          : found.primaryKey();
+      List<SchemaModel.Index> indexes = table.indexes().stream()
+          .filter(index -> index.unique() ? existing.test(index.columns())
+              : found.indexes().stream().anyMatch(i -> i.name().equalsIgnoreCase(index.name())
+                  || i.sameAs(index)))
+          .toList();
+      List<SchemaModel.ForeignKey> foreignKeys = table.foreignKeys().stream()
+          .filter(key -> existing.test(key.columns()) && referencesExisting(database, key))
+          .toList();
+      tables.add(new SchemaModel.Table(table.name(), columns, primaryKey, indexes, foreignKeys,
+          table.checks(), table.comment()));
+    }
+    List<SchemaModel.Sequence> sequences = aligned.sequences().stream()
+        .filter(s -> database.sequences().stream()
+            .anyMatch(d -> d.name().equalsIgnoreCase(s.name())))
+        .toList();
+    return new SchemaModel(tables, sequences);
+  }
+
+  /** True when the database has the table and columns a foreign key points at. */
+  private static boolean referencesExisting(SchemaModel database, SchemaModel.ForeignKey key) {
+    SchemaModel.Table referenced = entityTable(database, key.referencedTable());
+    return referenced != null && key.referencedColumns().stream()
+        .allMatch(c -> entityColumn(referenced, c) != null);
+  }
+
+  private static String bareKey(String name) {
+    return SchemaModel.bareName(name).toLowerCase(java.util.Locale.ROOT);
+  }
+
+  /**
    * The entities with the constraint names and column types of {@code previous} (the snapshot or
    * the database) wherever they mean the same thing, so only real differences remain.
    */

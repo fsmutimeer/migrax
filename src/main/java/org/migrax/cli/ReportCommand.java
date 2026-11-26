@@ -136,8 +136,9 @@ final class ReportCommand implements Command {
         }
         SchemaModel live = DatabaseSchemaReader.read(connection);
         if (Files.exists(project.snapshot())) {
-          drift = SchemaComparator.compare(SnapshotStore.load(project.snapshot()), live,
-              dialect.id());
+          drift = SchemaComparator.withoutKnown(SchemaComparator.compare(
+              SnapshotStore.load(project.snapshot()), live, dialect.id()),
+              SnapshotStore.knownDifferences(project.snapshot()));
         }
         if (schema == null) {
           schema = live;

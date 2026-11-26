@@ -4,6 +4,7 @@ import static org.migrax.cli.ExitCode.ERROR;
 import static org.migrax.cli.ExitCode.OK;
 
 import org.migrax.dialect.Dialect;
+import org.migrax.diff.SnapshotStore;
 import org.migrax.model.JpaExtractor;
 import org.migrax.model.ModelExtractor;
 import org.migrax.model.SchemaModel;
@@ -152,7 +153,8 @@ final class VerifyCommand implements Command {
           SchemaModel expected = project.extract(dialect).model();
           noEntities = !schemaFile && expected.tables().isEmpty();
           SchemaModel actual = DatabaseSchemaReader.read(connection, null, schemaFile);
-          SchemaComparator.compare(expected, actual, dialect.id())
+          SchemaComparator.withoutKnown(SchemaComparator.compare(expected, actual, dialect.id()),
+                  SnapshotStore.knownDifferences(project.snapshot()))
               .forEach(d -> problems.add(d.toString()));
           report.put("validation", "structural comparison");
         }

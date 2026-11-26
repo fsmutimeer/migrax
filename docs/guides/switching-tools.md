@@ -17,12 +17,13 @@ Flyway's files already live where Migrax looks for migrations
 ```console
 $ migrax import flyway
 Recorded 12 migration(s) as applied.
+Saved .migrax/snapshot.json: the entities, as far as the database has them.
 Flyway is still in the project. Remove it so that only Migrax migrates at startup:
   pom.xml:41: dependency flyway-core: remove it
   pom.xml:45: dependency flyway-mysql: remove it
   src/main/resources/application.properties:6: spring.flyway.baseline-on-migrate: remove it
   src/main/resources/application.properties:7: spring.flyway.locations: use migrax.locations instead
-Then run 'migrax generate'; its first run uses the current database as the baseline.
+Then run 'migrax generate'. The database has everything the entities map, so it should find no changes.
 ```
 
 What it does:
@@ -47,10 +48,12 @@ the database's current schema as one SQL migration, a baseline, and records it a
 $ migrax import liquibase
 Wrote 0001_liquibase_baseline.sql with 9 table(s) from the current schema.
 Recorded 1 migration(s) as applied.
+Saved .migrax/snapshot.json: the entities, as far as the database has them.
+4 difference(s) between the entities and the database are recorded there; drift checks leave them out. 'migrax drift --entities' lists them.
 Liquibase is still in the project. Remove it so that only Migrax migrates at startup:
   pom.xml:38: dependency liquibase-core: remove it
   src/main/resources/application.yml:9: spring.liquibase.change-log: remove it
-Then run 'migrax generate'; its first run uses the current database as the baseline.
+Then run 'migrax generate'. The database has everything the entities map, so it should find no changes.
 ```
 
 The baseline has the tables, keys, indexes and the sequences your entities use, as the
@@ -64,6 +67,31 @@ baseline can't carry over (PostgreSQL enum types, for example) is listed in
 [Limitations](../reference/limitations.md#reading-an-existing-database); `--name` chooses
 another file name.
 
+## The snapshot
+
+When the project has entities, the import also saves Migrax's snapshot
+(`.migrax/snapshot.json`): the entities, as far as the database already has them. From then
+on `migrax generate` compares the entities with that snapshot, so:
+
+- What the database has in its own way stays as it is: a stricter `NOT NULL`, a different
+  column size or key order, indexes written by hand in the old tool's migrations, and tables
+  or columns that no entity maps. The first `generate` doesn't drop, loosen or rebuild them.
+- What the entities map and the database lacks (a table, a column, a sequence, an index that
+  isn't unique) is left out of the snapshot, so the first `generate` writes it, with the
+  foreign keys on it. Unique constraints, checks and foreign keys between tables the database
+  already has are taken as the entities have them and never generated: they would have to hold
+  for the data already there.
+- Later entity changes become migrations as usual.
+
+The differences between the entities and the database at the time of the import are saved in
+the snapshot too. `migrax drift`, `migrax verify` and the drift check at startup leave them
+out and report only new ones. `migrax drift --entities` lists all of them, for when you want to
+bring the entities closer to the database. A project that already has a snapshot keeps it.
+
+To read the entities, the import builds the project as `generate` does; `--no-build` skips
+that. When Flyway files are still waiting to run, the import saves no snapshot yet: run
+`migrax migrate`, then the import again.
+
 ## Afterwards
 
 1. Remove the other tool, so that only Migrax migrates at startup. The import lists what is
@@ -73,8 +101,10 @@ another file name.
    to use instead (`url`, `user`, `password`, `locations`, schemas, placeholders). A dependency
    that a parent POM or a shared build script adds is not in the list: check those by hand.
    A forgotten dependency keeps the old tool migrating at startup next to Migrax.
-2. Run `migrax generate`. With no snapshot yet, it compares the entities with the database and
-   writes only what is really different; usually it finds nothing and saves the snapshot.
+2. Run `migrax generate`. It writes only what the database lacks; usually it finds nothing.
+   When a Flyway import could not read the entities (it says so), it saved no snapshot, and
+   the first `generate` makes the database match the entities instead: review it for drops of
+   what the database has in its own way, or fix the problem and run the import again.
 3. Run `migrax verify` to check that the migrations build the schema your entities expect.
 
 The other tool's history tables (`flyway_schema_history`, `DATABASECHANGELOG`,

@@ -11,6 +11,19 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 
 class JsonTest {
   @Test
+  void knownDifferencesRoundTrip() {
+    SchemaModel model = new SchemaModel(List.of(new SchemaModel.Table("t",
+        List.of(new SchemaModel.Column("id", "integer", false, null, null, null, null,
+            false)), null, List.of(), List.of())), List.of());
+    List<List<String>> known = List.of(List.of("extra_table", "jobs", "table \"is\" extra"),
+        List.of("nullability", "t.id", "expected nullable"));
+    String json = Json.write(model, "postgresql", null, null, known);
+    assertEquals(known, Json.knownDifferences(json));
+    assertEquals(model, Json.parse(json));
+    assertEquals(List.of(), Json.knownDifferences(Json.write(model, "postgresql")));
+  }
+
+  @Test
   void roundTripsPrimaryKeyConstraintName() {
     var schema = new SchemaModel(List.of(new SchemaModel.Table(
         "users",

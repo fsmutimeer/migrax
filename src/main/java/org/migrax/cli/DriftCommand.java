@@ -45,7 +45,8 @@ final class DriftCommand implements Command {
         Reads the database schema and reports manual changes: missing or extra tables,
         columns, keys and unique constraints, nullability and type differences. Compares
         with the snapshot (what migrations produce) or, with --entities, the entities.
-        Exits with code 2 when drift is found.""";
+        Differences the database already had when 'migrax import' adopted it are left out,
+        except with --entities. Exits with code 2 when drift is found.""";
   }
 
   @Override
@@ -77,9 +78,14 @@ final class DriftCommand implements Command {
     }
     List<SchemaComparator.Difference> differences;
     long pending;
+    int known;
     try (Connection connection = project.connect()) {
-      differences = SchemaComparator.compare(expected,
+      List<SchemaComparator.Difference> found = SchemaComparator.compare(expected,
           DatabaseSchemaReader.read(connection, args.option("--schema")), dialect.id());
+      // Compared with the entities, every difference is listed, also those already known.
+      differences = args.flag("--entities") ? found : SchemaComparator.withoutKnown(found,
+          SnapshotStore.knownDifferences(project.snapshot()));
+      known = found.size() - differences.size();
       pending = context.migrationRunner().statusOf(connection, project.migrationsToRun(true))
           .stream().filter(r -> r.state() == MigrationRunner.State.PENDING).count();
     }
@@ -90,6 +96,10 @@ final class DriftCommand implements Command {
     } else {
       if (pending > 0) {
         out.println(pending + " migration(s) are pending; differences they cover are expected.");
+      }
+      if (known > 0) {
+        out.println("Left out " + known + " difference(s) the database already had when Migrax "
+            + "adopted it (" + project.display(project.snapshot()) + ").");
       }
       if (differences.isEmpty()) {
         out.println("No drift: the database matches the " + against + ".");

@@ -25,6 +25,14 @@ All notable changes to Migrax are listed here. The format follows
   `INCLUDE` and `NULLS NOT DISTINCT`. A PostgreSQL enum column is now `text` instead of a
   `varchar` too long to create. Tested on a Keycloak 26.8.2 database: the rebuilt schema is
   identical. What a baseline still can't carry over is listed under Limitations.
+- `import liquibase` and `import flyway` save the snapshot: the entities, as far as the
+  database already has them. Before, the first `generate` after an import made the database
+  match the entities, so it dropped indexes written by hand in the old tool's migrations, and
+  tables and columns no entity maps, loosened `NOT NULL` columns and changed column sizes (on
+  a Keycloak 26.8.2 database, 435 changes). Now it writes only what the database lacks, and
+  later entity changes. The differences the database had at the import are saved in the
+  snapshot; `drift`, `verify`, `report`, `environments`, `Migrax.validate()` and the drift
+  check at startup leave them out, and `drift --entities` lists them.
 - `INCLUDE` columns of a PostgreSQL index were taken for key columns; drift checks and the
   first `generate` now leave them out.
 - Oracle 21 and later: a column default that draws from a sequence
