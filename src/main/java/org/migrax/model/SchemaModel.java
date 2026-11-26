@@ -74,10 +74,10 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
           : new PrimaryKey(map.apply(table.primaryKey().columns()),
               table.primaryKey().constraintName());
       List<Index> indexes = table.indexes().stream()
-          .map(i -> i.withColumns(map.apply(i.columns()))).toList();
+          .map(i -> i.withColumnNames(map::apply)).toList();
       List<ForeignKey> keys = table.foreignKeys().stream().map(k -> {
         Map<String, String> target = columnNames.getOrDefault(k.referencedTable(), Map.of());
-        return new ForeignKey(k.name(), map.apply(k.columns()),
+        return k.withColumns(map.apply(k.columns()),
             tableNames.getOrDefault(k.referencedTable(), k.referencedTable()),
             k.referencedColumns().stream().map(n -> target.getOrDefault(n, n)).toList());
       }).toList();
@@ -243,16 +243,12 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
         keys.add(match != null && match.columns().equals(key.columns())
             && match.referencedTable().equals(key.referencedTable())
             && match.referencedColumns().equals(key.referencedColumns())
-            ? new ForeignKey(match.name(), key.columns(), key.referencedTable(),
-                key.referencedColumns())
+            ? key.withName(match.name())
             : key);
       }
       List<Index> indexes = new ArrayList<>();
       for (Index index : table.indexes()) {
-        Index match = old.indexes().stream()
-            .filter(i -> i.columns().equals(index.columns()) && i.unique() == index.unique()
-                && Objects.equals(i.where(), index.where()))
-            .findFirst().orElse(null);
+        Index match = old.indexes().stream().filter(index::sameAs).findFirst().orElse(null);
         boolean sameNameExists = old.indexes().stream().anyMatch(i -> i.name().equals(index.name()));
         indexes.add(match != null && !sameNameExists ? index.withName(match.name()) : index);
       }
@@ -463,26 +459,114 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
    * @param where the condition of a partial index, as the database writes it, or null for an
    *     index on every row (since 0.20.0)
    */
-  public record Index(String name, List<String> columns, boolean unique, String where) {
+  public record Index(String name, List<String> columns, boolean unique, String where,
+                      IndexDetails details) {
     public Index {
       columns = List.copyOf(columns);
+      details = details == null ? IndexDetails.NONE : details;
     }
 
     public Index(String name, List<String> columns, boolean unique) {
-      this(name, columns, unique, null);
+      this(name, columns, unique, null, IndexDetails.NONE);
+    }
+
+    public Index(String name, List<String> columns, boolean unique, String where) {
+      this(name, columns, unique, where, IndexDetails.NONE);
     }
 
     /** This index under another name. */
     public Index withName(String newName) {
-      return new Index(newName, columns, unique, where);
+      return new Index(newName, columns, unique, where, details);
     }
 
-    /** This index on other columns, keeping its expressions and condition. */
-    public Index withColumns(List<String> newColumns) {
-      return new Index(name, newColumns, unique, where);
+    /** This index with its columns, also the included ones, renamed by {@code rename}. */
+    public Index withColumnNames(java.util.function.UnaryOperator<List<String>> rename) {
+      return new Index(name, rename.apply(columns), unique, where,
+          details.withInclude(rename.apply(details.include())));
+    }
+
+    /** Whether the other index covers the same rows and keys, whatever its name. */
+    public boolean sameAs(Index other) {
+      return columns.equals(other.columns) && unique == other.unique
+          && Objects.equals(where, other.where) && details.equals(other.details);
     }
   }
-  public record ForeignKey(String name, List<String> columns, String referencedTable, List<String> referencedColumns){ public ForeignKey{columns=List.copyOf(columns); referencedColumns=List.copyOf(referencedColumns);} }
+
+  /**
+   * What an index read exactly from a database has beyond its keys (PostgreSQL): the access
+   * method, per key the options written after it, the columns it only carries, and whether two
+   * nulls count as equal for a unique index.
+   *
+   * @param method the access method ({@code gin}, {@code gist}), or null for the default one
+   * @param keyOptions per entry of the index's columns, the text after it ({@code DESC},
+   *     {@code gin_trgm_ops}, {@code COLLATE "C"}), or empty for none; an empty list when no
+   *     entry has any
+   * @param include the columns in {@code INCLUDE (...)}
+   * @param nullsNotDistinct whether the index is {@code NULLS NOT DISTINCT}
+   * @param constraint whether the unique index belongs to a unique constraint, so it is made and
+   *     dropped as the constraint
+   * @since 0.20.0
+   */
+  public record IndexDetails(String method, List<String> keyOptions, List<String> include,
+                             boolean nullsNotDistinct, boolean constraint) {
+    public static final IndexDetails NONE =
+        new IndexDetails(null, List.of(), List.of(), false, false);
+
+    public IndexDetails {
+      keyOptions = keyOptions.stream().allMatch(String::isEmpty) ? List.of()
+          : List.copyOf(keyOptions);
+      include = List.copyOf(include);
+    }
+
+    public IndexDetails(String method, List<String> keyOptions, List<String> include,
+                        boolean nullsNotDistinct) {
+      this(method, keyOptions, include, nullsNotDistinct, false);
+    }
+
+    /** These details with other included columns. */
+    public IndexDetails withInclude(List<String> columns) {
+      return new IndexDetails(method, keyOptions, columns, nullsNotDistinct, constraint);
+    }
+
+    /** The options written after the key at {@code position} (0-based), or empty. */
+    public String keyOption(int position) {
+      return position < keyOptions.size() ? keyOptions.get(position) : "";
+    }
+  }
+
+  /**
+   * A foreign key.
+   *
+   * @param onDelete what deleting a referenced row does ({@code CASCADE}, {@code SET NULL},
+   *     {@code SET DEFAULT}), or null for the database's default (refuse); only read from a
+   *     database exactly (since 0.20.0)
+   * @param onUpdate the same for changing a referenced key (since 0.20.0)
+   */
+  public record ForeignKey(String name, List<String> columns, String referencedTable,
+                           List<String> referencedColumns, String onDelete, String onUpdate) {
+    public ForeignKey {
+      columns = List.copyOf(columns);
+      referencedColumns = List.copyOf(referencedColumns);
+    }
+
+    public ForeignKey(String name, List<String> columns, String referencedTable,
+                      List<String> referencedColumns) {
+      this(name, columns, referencedTable, referencedColumns, null, null);
+    }
+
+    /** This key under another name. */
+    public ForeignKey withName(String newName) {
+      return new ForeignKey(newName, columns, referencedTable, referencedColumns, onDelete,
+          onUpdate);
+    }
+
+    /** This key on other columns or referencing other ones, keeping its actions. */
+    public ForeignKey withColumns(List<String> newColumns, String newReferencedTable,
+                                  List<String> newReferencedColumns) {
+      return new ForeignKey(name, newColumns, newReferencedTable, newReferencedColumns,
+          onDelete, onUpdate);
+    }
+  }
   /**
    * A sequence. A database sequence by default; with {@code table}, a row in a table that
    * holds the next values of several sequences, one row each (EclipseLink's table sequencing:

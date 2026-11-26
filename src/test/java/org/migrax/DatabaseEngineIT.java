@@ -417,6 +417,8 @@ class DatabaseEngineIT {
       HibernateValidationTest.persistAndQuery(factory, !validate, !yugabyte(container));
     }
     addExpressionAndPartialIndexes(container);
+    addKeyActionsAndDefaults(container);
+    addPostgresIndexDetails(container);
     exerciseDiff(container);
     exerciseClean(container);
     exerciseApi(container);
@@ -464,6 +466,94 @@ class DatabaseEngineIT {
   }
 
   /**
+   * Foreign keys that cascade or clear on delete, and a column default: read exactly, so the
+   * rebuild in {@link #exerciseDiff} must make them again.
+   */
+  private static void addKeyActionsAndDefaults(Database database) throws Exception {
+    try (Connection connection = database.connect();
+         Statement statement = connection.createStatement()) {
+      String id = org.migrax.dialect.Dialects.forConnection(connection).orElseThrow().id();
+      // Two parents: Derby refuses two paths to one table with different delete rules.
+      statement.execute("CREATE TABLE mx_parent (id INT NOT NULL PRIMARY KEY)");
+      statement.execute("CREATE TABLE mx_holder (id INT NOT NULL PRIMARY KEY)");
+      statement.execute("CREATE TABLE mx_child (id INT NOT NULL PRIMARY KEY, "
+          + "flag INT DEFAULT 7, owner_id INT, holder_id INT, "
+          + "CONSTRAINT fk_mx_child_owner FOREIGN KEY (owner_id) REFERENCES mx_parent (id) "
+          + "ON DELETE CASCADE, "
+          + "CONSTRAINT fk_mx_child_holder FOREIGN KEY (holder_id) REFERENCES mx_holder (id) "
+          + "ON DELETE SET NULL)");
+      // A key to a unique column of a table later in name order: the rebuild must make the
+      // unique constraint first.
+      statement.execute("CREATE TABLE mx_codes (id INT NOT NULL PRIMARY KEY, "
+          + "code VARCHAR(5) NOT NULL, CONSTRAINT mx_codes_code_key UNIQUE (code))");
+      statement.execute("CREATE TABLE aa_mx_ref (id INT NOT NULL PRIMARY KEY, ref VARCHAR(5), "
+          + "CONSTRAINT fk_aa_mx_ref_code FOREIGN KEY (ref) REFERENCES mx_codes (code))");
+      var child = org.migrax.plugin.DatabaseSchemaReader.readAsIs(connection, null)
+          .table("mx_child");
+      var actions = new java.util.TreeMap<String, String>();
+      child.foreignKeys().forEach(k -> actions.put(k.name().toLowerCase(java.util.Locale.ROOT),
+          k.onDelete()));
+      assertEquals(java.util.Map.of("fk_mx_child_owner", "CASCADE",
+          "fk_mx_child_holder", "SET NULL"), actions, id);
+      assertEquals("7", child.column("flag").defaultValue(), id);
+    }
+  }
+
+  /**
+   * PostgreSQL: an index's method, key options, included columns and NULLS NOT DISTINCT are read
+   * exactly, so the rebuild in {@link #exerciseDiff} must make them again.
+   */
+  private static void addPostgresIndexDetails(Database database) throws Exception {
+    try (Connection connection = database.connect();
+         Statement statement = connection.createStatement()) {
+      if (!org.migrax.dialect.Dialects.forConnection(connection).orElseThrow().id()
+          .equals("postgresql")) {
+        return;
+      }
+      statement.execute("CREATE TABLE mx_docs (id INT PRIMARY KEY, code TEXT, born DATE, "
+          + "note VARCHAR(50), name TEXT)");
+      statement.execute("CREATE INDEX idx_mx_docs_code ON mx_docs USING hash (code)");
+      statement.execute("CREATE INDEX idx_mx_docs_born ON mx_docs "
+          + "(born DESC NULLS LAST, name NULLS FIRST)");
+      statement.execute("CREATE INDEX idx_mx_docs_cover ON mx_docs (born) INCLUDE (note, name)");
+      statement.execute("CREATE INDEX idx_mx_docs_prefix ON mx_docs "
+          + "(name COLLATE \"C\" text_pattern_ops)");
+      statement.execute("CREATE UNIQUE INDEX uk_mx_docs_note ON mx_docs (note) "
+          + "NULLS NOT DISTINCT");
+      // Types the general ones would change, a unique constraint, and names with capitals.
+      statement.execute("CREATE TABLE \"MxMixed\" (id INT CONSTRAINT \"MxMixed_PK\" PRIMARY KEY, "
+          + "\"Code\" CHAR(3), tags TEXT[], doc JSON, stamp TIMESTAMP(3), span INTERVAL, "
+          + "small SMALLINT, CONSTRAINT uq_mx_mixed UNIQUE (\"Code\", small))");
+      var byName = org.migrax.plugin.DatabaseSchemaReader.readAsIs(connection, null)
+          .table("mx_docs").indexes().stream().collect(java.util.stream.Collectors.toMap(
+              org.migrax.model.SchemaModel.Index::name, index -> index));
+      assertEquals(new org.migrax.model.SchemaModel.IndexDetails("hash", List.of(), List.of(),
+          false), byName.get("idx_mx_docs_code").details());
+      assertEquals(List.of("DESC NULLS LAST", "NULLS FIRST"),
+          byName.get("idx_mx_docs_born").details().keyOptions());
+      assertEquals(List.of("born"), byName.get("idx_mx_docs_cover").columns());
+      assertEquals(List.of("note", "name"), byName.get("idx_mx_docs_cover").details().include());
+      assertEquals(List.of("COLLATE \"C\" text_pattern_ops"),
+          byName.get("idx_mx_docs_prefix").details().keyOptions());
+      org.junit.jupiter.api.Assertions.assertTrue(
+          byName.get("uk_mx_docs_note").details().nullsNotDistinct());
+      var mixed = org.migrax.plugin.DatabaseSchemaReader.readAsIs(connection, null)
+          .table("\"MxMixed\"");
+      assertEquals(List.of("character(3)", "text[]", "json", "timestamp(3) without time zone",
+          "interval", "smallint"), mixed.columns().stream().filter(c -> !c.name().equals("id"))
+          .map(org.migrax.model.SchemaModel.Column::sqlType).toList());
+      assertEquals("\"MxMixed_PK\"", mixed.primaryKey().constraintName());
+      org.junit.jupiter.api.Assertions.assertTrue(mixed.indexes().stream().anyMatch(i ->
+          i.name().equals("uq_mx_mixed") && i.details().constraint()
+              && i.columns().equals(List.of("\"Code\"", "small"))), mixed.toString());
+      // Read as entities are compared, the included columns are still no keys.
+      assertEquals(List.of("born"), org.migrax.plugin.DatabaseSchemaReader.read(connection)
+          .table("mx_docs").indexes().stream().filter(i -> i.name().equals("idx_mx_docs_cover"))
+          .findFirst().orElseThrow().columns());
+    }
+  }
+
+  /**
    * What migrax diff does, on each engine: the generated schema is read, the database emptied
    * and rebuilt from the changes diff finds, and then diff must find nothing.
    */
@@ -472,12 +562,13 @@ class DatabaseEngineIT {
     org.migrax.model.SchemaModel source;
     try (Connection connection = database.connect()) {
       dialect = org.migrax.dialect.Dialects.forConnection(connection).orElseThrow();
-      source = org.migrax.plugin.DatabaseSchemaReader.read(connection);
+      source = org.migrax.plugin.DatabaseSchemaReader.readAsIs(connection, null);
     }
     clean(database);
     Path file = Files.createTempDirectory("migrax-diff-it").resolve("0001_diff.sql");
     try (Connection connection = database.connect()) {
-      org.migrax.model.SchemaModel empty = org.migrax.plugin.DatabaseSchemaReader.read(connection);
+      org.migrax.model.SchemaModel empty = org.migrax.plugin.DatabaseSchemaReader.readAsIs(
+          connection, null);
       String sql = dialect.prepare(new org.migrax.diff.DiffEngine().diff(empty, source), empty,
               source).stream().map(operation -> dialect.render(operation) + ";\n")
           .collect(java.util.stream.Collectors.joining());
@@ -488,7 +579,7 @@ class DatabaseEngineIT {
         throw new AssertionError(dialect.id() + ": rebuilding failed:\n" + sql, e);
       }
       org.migrax.model.SchemaModel rebuilt =
-          org.migrax.plugin.DatabaseSchemaReader.read(connection);
+          org.migrax.plugin.DatabaseSchemaReader.readAsIs(connection, null);
       assertEquals(List.of(), new org.migrax.diff.DiffEngine().diff(rebuilt, source).stream()
           .map(dialect::render).toList(), dialect.id() + ": diff after rebuilding\n" + sql);
     }

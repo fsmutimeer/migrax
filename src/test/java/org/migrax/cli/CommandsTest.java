@@ -870,6 +870,38 @@ class CommandsTest {
   }
 
   @Test
+  void diffSeesDefaultsAndForeignKeyActions() throws Exception {
+    setUp();
+    String source = "jdbc:h2:mem:commands_source_" + (++databases) + ";DB_CLOSE_DELAY=-1";
+    try (Connection connection = DriverManager.getConnection(source);
+         var statement = connection.createStatement()) {
+      statement.execute("CREATE TABLE parent (id INT PRIMARY KEY)");
+      statement.execute("CREATE TABLE child (id INT PRIMARY KEY, level INT DEFAULT 3, "
+          + "parent_id INT, CONSTRAINT fk_child_parent FOREIGN KEY (parent_id) "
+          + "REFERENCES parent (id) ON DELETE CASCADE)");
+    }
+    execute("CREATE TABLE parent (id INT PRIMARY KEY)");
+    execute("CREATE TABLE child (id INT PRIMARY KEY, level INT, parent_id INT, "
+        + "CONSTRAINT fk_child_parent FOREIGN KEY (parent_id) REFERENCES parent (id))");
+
+    Result sql = cli("diff", source, "--sql");
+    assertEquals(ExitCode.CHANGES_DETECTED, sql.code(), sql.all());
+    assertTrue(sql.out().contains("ON DELETE CASCADE"), sql.out());
+    assertTrue(sql.out().contains("DEFAULT 3"), sql.out());
+    try (Connection connection = DriverManager.getConnection(url);
+         var statement = connection.createStatement()) {
+      String script = sql.out().replace("\r\n", "\n").replaceAll("(?m)^--.*\n", "");
+      for (String sqlStatement : script.split(";\n")) {
+        if (!sqlStatement.isBlank()) {
+          statement.execute(sqlStatement);
+        }
+      }
+    }
+    Result same = cli("diff", source);
+    assertEquals(0, same.code(), same.all());
+  }
+
+  @Test
   void diffHidesPasswordsInUrls() {
     assertEquals("jdbc:postgresql://db/shop?user=a&password=***",
         DiffCommand.masked("jdbc:postgresql://db/shop?user=a&password=secret&ssl=true"));
@@ -960,6 +992,23 @@ class CommandsTest {
         "the imported baseline already builds an empty database");
     Result verify = cli("verify");
     assertEquals(0, verify.code(), verify.all());
+  }
+
+  @Test
+  void anImportedBaselineKeepsDefaultsAndForeignKeyActions() throws Exception {
+    setUp();
+    existingDatabaseWithoutMigrations();
+    execute("CREATE TABLE DATABASECHANGELOG (ID VARCHAR(255), AUTHOR VARCHAR(255))");
+    execute("CREATE TABLE audit_parent (id INT PRIMARY KEY)");
+    execute("CREATE TABLE audit_child (id INT PRIMARY KEY, level INT DEFAULT 3, parent_id INT, "
+        + "CONSTRAINT fk_audit_child_parent FOREIGN KEY (parent_id) REFERENCES audit_parent (id) "
+        + "ON DELETE CASCADE)");
+
+    Result imported = cli("import", "liquibase");
+    assertEquals(0, imported.code(), imported.all());
+    String baseline = Files.readString(migrations().resolve("0001_liquibase_baseline.sql"));
+    assertTrue(baseline.contains("level integer DEFAULT 3"), baseline);
+    assertTrue(baseline.contains("REFERENCES audit_parent (id) ON DELETE CASCADE"), baseline);
   }
 
   @Test

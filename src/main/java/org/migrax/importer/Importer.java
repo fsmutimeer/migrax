@@ -115,8 +115,10 @@ public final class Importer {
       throw new IllegalStateException("No DATABASECHANGELOG table found; this database does "
           + "not look like it is managed by Liquibase.");
     }
-    SchemaModel current = entities == null ? DatabaseSchemaReader.read(connection, schema)
-        : org.migrax.diff.DatabaseBaseline.read(connection, schema, entities);
+    // As it is: new databases are made from this baseline, with the same defaults, foreign key
+    // actions, types and index definitions.
+    SchemaModel current = entities == null ? DatabaseSchemaReader.readAsIs(connection, schema)
+        : org.migrax.diff.DatabaseBaseline.readAsIs(connection, schema, entities);
     Path file = folder.resolve(baselineName.endsWith(".sql") ? baselineName : baselineName + ".sql");
     if (Files.exists(file)) {
       throw new IllegalStateException("Migration already exists: " + file);

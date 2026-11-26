@@ -192,7 +192,8 @@ public final class SqliteDialect extends AbstractDialect {
     }
     String keys = t.foreignKeys().stream()
         .map(k -> "CONSTRAINT " + q(k.name()) + " FOREIGN KEY (" + join(k.columns())
-            + ") REFERENCES " + q(k.referencedTable()) + " (" + join(k.referencedColumns()) + ")")
+            + ") REFERENCES " + q(k.referencedTable()) + " (" + join(k.referencedColumns()) + ")"
+            + foreignKeyActions(k))
         .collect(Collectors.joining(", "));
     return table.substring(0, table.length() - 1) + ", " + keys + ")";
   }

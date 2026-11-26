@@ -8,6 +8,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * YugabyteDB (YSQL) dialect. YugabyteDB runs PostgreSQL's own SQL layer on distributed storage,
@@ -139,8 +140,27 @@ public final class YugabyteDialect extends PostgresDialect {
                                     String table) throws SQLException {
         return foreignKeys(metadata.getConnection(), schema, table);
       }
+
+      /**
+       * Expressions, conditions and included columns as on PostgreSQL; YugabyteDB's own index
+       * methods and hash ordering are not read, so its indexes keep the database's defaults.
+       */
+      @Override
+      public Map<String, IndexDefinition> indexDefinitions(Connection connection, String schema,
+                                                           String table) {
+        Map<String, IndexDefinition> definitions = new java.util.LinkedHashMap<>();
+        super.indexDefinitions(connection, schema, table)
+            .forEach((name, definition) -> definitions.put(name, definition.withoutDetails()));
+        return definitions;
+      }
     };
   }
+
+  /** {@code pg_constraint}'s action letters as the JDBC rule numbers of getImportedKeys. */
+  private static final String DELETE_RULE = "CASE c.confdeltype WHEN 'c' THEN 0 "
+      + "WHEN 'r' THEN 1 WHEN 'n' THEN 2 WHEN 'd' THEN 4 ELSE 3 END";
+  private static final String UPDATE_RULE = "CASE c.confupdtype WHEN 'c' THEN 0 "
+      + "WHEN 'r' THEN 1 WHEN 'n' THEN 2 WHEN 'd' THEN 4 ELSE 3 END";
 
   /**
    * A table's foreign keys straight from {@code pg_constraint}, with the columns the driver's
@@ -152,7 +172,8 @@ public final class YugabyteDialect extends PostgresDialect {
       throws SQLException {
     PreparedStatement statement = connection.prepareStatement("SELECT c.conname AS fk_name, "
         + "a.attname AS fkcolumn_name, ra.attname AS pkcolumn_name, r.relname AS pktable_name, "
-        + "k.n AS key_seq FROM pg_catalog.pg_constraint c "
+        + "k.n AS key_seq, " + DELETE_RULE + " AS delete_rule, "
+        + UPDATE_RULE + " AS update_rule FROM pg_catalog.pg_constraint c "
         + "JOIN pg_catalog.pg_class t ON t.oid = c.conrelid "
         + "JOIN pg_catalog.pg_namespace ns ON ns.oid = t.relnamespace "
         + "JOIN pg_catalog.pg_class r ON r.oid = c.confrelid "

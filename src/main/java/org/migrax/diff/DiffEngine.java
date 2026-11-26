@@ -118,7 +118,8 @@ public final class DiffEngine {
       for (SchemaModel.Index oldIndex : oldTable.indexes()) {
         SchemaModel.Index newIndex = findIndex(newTable, oldIndex.name());
         if (newIndex == null || !newIndex.equals(oldIndex)) {
-          drops.add(new DropIndex(newTable.name(), oldIndex.name()));
+          drops.add(new DropIndex(newTable.name(), oldIndex.name(),
+              oldIndex.details().constraint()));
         }
       }
 
@@ -197,8 +198,37 @@ public final class DiffEngine {
     List<Operation> result = new ArrayList<>(drops.size() + changes.size() + adds.size());
     result.addAll(drops);
     result.addAll(changes);
-    result.addAll(adds);
+    result.addAll(referencedKeysFirst(adds));
     return List.copyOf(result);
+  }
+
+  /**
+   * The adds with each unique index that a new foreign key references moved before that key:
+   * a database refuses a foreign key to columns that aren't unique yet. Tables are added in name
+   * order, so a key can come before the unique index of a table later in the order. Nothing else
+   * moves.
+   */
+  private static List<Operation> referencedKeysFirst(List<Operation> adds) {
+    List<Operation> ordered = new ArrayList<>(adds);
+    for (int i = 0; i < ordered.size(); i++) {
+      if (!(ordered.get(i) instanceof AddForeignKey key)) {
+        continue;
+      }
+      for (int j = i + 1; j < ordered.size(); j++) {
+        Operation later = ordered.get(j);
+        boolean referenced = later instanceof AddIndex index && index.index().unique()
+            && index.table().equals(key.fk().referencedTable())
+            && index.index().columns().equals(key.fk().referencedColumns())
+            || later instanceof AddUnique unique
+            && unique.table().equals(key.fk().referencedTable())
+            && List.of(unique.column()).equals(key.fk().referencedColumns());
+        if (referenced) {
+          ordered.add(i, ordered.remove(j));
+          i++;
+        }
+      }
+    }
+    return ordered;
   }
 
   /** Comments that differ from the old table (all of them for a new table). */
@@ -337,8 +367,10 @@ public final class DiffEngine {
 
   /** Same columns, referenced table and referenced columns; the names may differ. */
   private static boolean sameForeignKey(SchemaModel.ForeignKey a, SchemaModel.ForeignKey b) {
+    // A rename keeps the key's actions, so keys with other actions are not renames of each other.
     return a.columns().equals(b.columns()) && a.referencedTable().equals(b.referencedTable())
-        && a.referencedColumns().equals(b.referencedColumns());
+        && a.referencedColumns().equals(b.referencedColumns())
+        && Objects.equals(a.onDelete(), b.onDelete()) && Objects.equals(a.onUpdate(), b.onUpdate());
   }
 
   private static SchemaModel.ForeignKey findForeignKey(SchemaModel.Table table, String name) {

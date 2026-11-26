@@ -112,7 +112,7 @@ table golden_parent comment=Parent's table
   Column[name=opt_text, sqlType=varchar, nullable=true, length=10, precision=null, scale=null, defaultValue='x', unique=false, identity=false, sequenceName=null, logicalType=varchar, comment=null]
   Column[name=opt_created, sqlType=timestamp, nullable=true, length=null, precision=null, scale=null, defaultValue=CURRENT_TIMESTAMP, unique=false, identity=false, sequenceName=null, logicalType=timestamp, comment=null]
   Column[name=opt_day, sqlType=date, nullable=true, length=null, precision=null, scale=null, defaultValue=CURRENT_DATE, unique=false, identity=false, sequenceName=null, logicalType=date, comment=null]
-  Column[name=opt_ticket_ora, sqlType=bigint, nullable=true, length=null, precision=null, scale=null, defaultValue="TEST"."GOLDEN_SEQ"."NEXTVAL", unique=false, identity=false, sequenceName=null, logicalType=bigint, comment=null]
+  Column[name=opt_ticket_ora, sqlType=bigint, nullable=true, length=null, precision=null, scale=null, defaultValue=null, unique=false, identity=false, sequenceName=null, logicalType=bigint, comment=null]
   PrimaryKey[columns=[id], constraintName=golden_parent_pkey]
   Index[name=golden_parent_big_uq, columns=[big, negative], unique=true]
   Index[name=golden_parent_name_idx, columns=[name], unique=false]

@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import org.migrax.dialect.Dialect;
 import org.migrax.dialect.Dialects;
@@ -43,6 +44,27 @@ public final class DatabaseSchemaReader {
    */
   public static SchemaModel read(Connection connection, String explicitSchema,
                                  boolean exact) throws SQLException {
+    return read(connection, explicitSchema, exact, false);
+  }
+
+  /**
+   * Reads the schema exactly, and also everything a new database needs to be the same: what
+   * foreign keys do on delete or update, the size of small integer columns, and where the
+   * database's catalog tells them (PostgreSQL), the exact column types, unique constraints, names
+   * with capital letters and every part of an index. For a baseline that rebuilds the database
+   * ({@code import}) and for comparing two databases ({@code diff}). Models read this way are
+   * not stored: snapshots and schema files keep the {@linkplain #read(Connection, String,
+   * boolean) exact} reading, so their comparisons don't change.
+   *
+   * @since 0.20.0
+   */
+  public static SchemaModel readAsIs(Connection connection, String explicitSchema)
+      throws SQLException {
+    return read(connection, explicitSchema, true, true);
+  }
+
+  private static SchemaModel read(Connection connection, String explicitSchema, boolean exact,
+                                  boolean asIs) throws SQLException {
     DatabaseMetaData metadata = connection.getMetaData();
     SchemaCatalog schemaCatalog = schemaCatalog(connection);
     String catalog = schemaCatalog.catalogFor(connection, explicitSchema);
@@ -68,16 +90,26 @@ public final class DatabaseSchemaReader {
         names.add(name);
       }
     }
+    // Unique indexes the catalog described: read as they are, they stay indexes.
+    Set<String> keptIndexes = new java.util.HashSet<>();
     for (String name : names) {
       if (!isHibernateHelperTable(name, names)) {
-        tables.add(readTable(metadata, schemaCatalog, catalog, schema, name, exact));
+        tables.add(readTable(metadata, schemaCatalog, catalog, schema, name, exact, asIs,
+            keptIndexes));
       }
     }
     tables = withChecksAndComments(connection, schemaCatalog, catalog, schema, tables);
     boolean upperCase = metadata.storesUpperCaseIdentifiers();
+    // Where the database makes unquoted names lower case (PostgreSQL and the databases built on
+    // it), a name with a capital was created quoted: read as it is, it stays an exact name, so
+    // it is written quoted again.
+    boolean keepCapitals = asIs && lowerCasesUnquotedNames(connection);
     List<SchemaModel.Table> normalized = new ArrayList<>();
     for (SchemaModel.Table table : tables) {
-      normalized.add(foldUniqueIndexes(upperCase ? lowerCaseNames(table) : table));
+      SchemaModel.Table folded = foldUniqueIndexes(upperCase ? lowerCaseNames(table) : table,
+          keptIndexes);
+      normalized.add(keepCapitals ? withNames(folded, DatabaseSchemaReader::exactIfCapitals)
+          : folded);
     }
     normalized.sort(Comparator.comparing(SchemaModel.Table::name));
     return new SchemaModel(normalized);
@@ -89,26 +121,32 @@ public final class DatabaseSchemaReader {
    * keep their spelling.
    */
   private static SchemaModel.Table lowerCaseNames(SchemaModel.Table table) {
+    return withNames(table, DatabaseSchemaReader::fold);
+  }
+
+  /** The table with every name, of the table and all its parts, changed by {@code rename}. */
+  private static SchemaModel.Table withNames(SchemaModel.Table table,
+                                             UnaryOperator<String> rename) {
+    UnaryOperator<List<String>> all = names -> names.stream().map(rename).toList();
     List<SchemaModel.Column> columns = table.columns().stream()
-        .map(c -> new SchemaModel.Column(fold(c.name()), c.sqlType(), c.nullable(), c.length(),
-            c.precision(), c.scale(), c.defaultValue(), c.unique(), c.identity(),
-            fold(c.sequenceName()), c.logicalType(), c.comment()))
+        .map(c -> new SchemaModel.Column(rename.apply(c.name()), c.sqlType(), c.nullable(),
+            c.length(), c.precision(), c.scale(), c.defaultValue(), c.unique(), c.identity(),
+            rename.apply(c.sequenceName()), c.logicalType(), c.comment()))
         .toList();
     SchemaModel.PrimaryKey key = table.primaryKey() == null ? null
-        : new SchemaModel.PrimaryKey(fold(table.primaryKey().columns()),
-            fold(table.primaryKey().constraintName()));
+        : new SchemaModel.PrimaryKey(all.apply(table.primaryKey().columns()),
+            rename.apply(table.primaryKey().constraintName()));
     List<SchemaModel.Index> indexes = table.indexes().stream()
-        .map(i -> new SchemaModel.Index(fold(i.name()), fold(i.columns()), i.unique(),
-            i.where()))
+        .map(i -> i.withColumnNames(all).withName(rename.apply(i.name())))
         .toList();
     List<SchemaModel.ForeignKey> keys = table.foreignKeys().stream()
-        .map(k -> new SchemaModel.ForeignKey(fold(k.name()), fold(k.columns()),
-            fold(k.referencedTable()), fold(k.referencedColumns())))
+        .map(k -> k.withColumns(all.apply(k.columns()), rename.apply(k.referencedTable()),
+            all.apply(k.referencedColumns())).withName(rename.apply(k.name())))
         .toList();
     List<SchemaModel.Check> checks = table.checks().stream()
-        .map(c -> new SchemaModel.Check(fold(c.name()), c.expression())).toList();
-    return new SchemaModel.Table(fold(table.name()), columns, key, indexes, keys, checks,
-        table.comment());
+        .map(c -> new SchemaModel.Check(rename.apply(c.name()), c.expression())).toList();
+    return new SchemaModel.Table(rename.apply(table.name()), columns, key, indexes, keys,
+        checks, table.comment());
   }
 
   private static String fold(String name) {
@@ -117,19 +155,27 @@ public final class DatabaseSchemaReader {
         : name;
   }
 
-  private static List<String> fold(List<String> names) {
-    return names.stream().map(DatabaseSchemaReader::fold).toList();
+  /**
+   * A name with a capital letter as an exact name ({@code "MixT"}); other names, and index
+   * expressions, as they are.
+   */
+  private static String exactIfCapitals(String name) {
+    return name == null || SchemaModel.exactName(name) || SchemaModel.indexExpression(name)
+        || name.equals(name.toLowerCase(java.util.Locale.ROOT)) ? name : "\"" + name + "\"";
   }
 
   /**
    * A single-column unique index or constraint is how a unique column looks in the database.
-   * Recording it as the column's unique flag makes the baseline match the entity model.
+   * Recording it as the column's unique flag makes the baseline match the entity model. The
+   * indexes in {@code kept} (table and index name, read as they are) stay indexes.
    */
-  private static SchemaModel.Table foldUniqueIndexes(SchemaModel.Table table) {
+  private static SchemaModel.Table foldUniqueIndexes(SchemaModel.Table table, Set<String> kept) {
     List<SchemaModel.Index> remaining = new ArrayList<>();
     java.util.Set<String> uniqueColumns = new java.util.HashSet<>();
     for (SchemaModel.Index index : table.indexes()) {
       if (index.unique() && index.where() == null && index.columns().size() == 1
+          && index.details().equals(SchemaModel.IndexDetails.NONE)
+          && !kept.contains(table.name() + "." + index.name())
           && table.column(index.columns().get(0)) != null) {
         uniqueColumns.add(index.columns().get(0));
       } else {
@@ -162,6 +208,16 @@ public final class DatabaseSchemaReader {
     } catch (SQLException e) {
       Log.debug("Could not tell the database's dialect: {}", e.getMessage());
       return new SchemaCatalog();
+    }
+  }
+
+  private static boolean lowerCasesUnquotedNames(Connection connection) {
+    try {
+      return Dialects.forConnection(connection)
+          .map(d -> d.unquotedNames() == Dialect.NameCase.LOWER).orElse(false);
+    } catch (SQLException e) {
+      Log.debug("Could not tell the database's dialect: {}", e.getMessage());
+      return false;
     }
   }
 
@@ -255,9 +311,12 @@ public final class DatabaseSchemaReader {
     return result;
   }
 
-  /** Defaults that hand out ids: sequences (Oracle: "APP"."ISEQ$$_7".nextval), row ids. */
+  /**
+   * Defaults that hand out ids: sequences (Oracle: "APP"."ISEQ$$_7".nextval, and from Oracle 21
+   * quoted, "SHOP"."ORDERS_SEQ"."NEXTVAL"), row ids.
+   */
   private static final Pattern GENERATED_DEFAULT = Pattern.compile(
-      "(?is).*(nextval\\(|\\.nextval\\b|next value for|unique_rowid\\().*");
+      "(?is).*(nextval\\(|\\.\"?nextval\\b|next value for|unique_rowid\\().*");
   /** MySQL's and MariaDB's unsigned integer types, as their drivers name them. */
   private static final Pattern UNSIGNED_INTEGER = Pattern.compile(
       "(tiny|small|medium|big)?int(eger)? unsigned");
@@ -275,10 +334,12 @@ public final class DatabaseSchemaReader {
   }
 
   private static SchemaModel.Table readTable(DatabaseMetaData metadata,
-      SchemaCatalog schemaCatalog, String catalog, String schema, String table, boolean exact)
-      throws SQLException {
+      SchemaCatalog schemaCatalog, String catalog, String schema, String table, boolean exact,
+      boolean asIs, Set<String> keptIndexes) throws SQLException {
     List<SchemaModel.Column> columns = new ArrayList<>();
     List<String> declaredInteger = new ArrayList<>();
+    Map<String, String> exactTypes = asIs
+        ? schemaCatalog.exactColumnTypes(metadata.getConnection(), schema, table) : Map.of();
     try (ResultSet result = metadata.getColumns(catalog, schema, table, "%")) {
       while (result.next()) {
         // The table name is a pattern here: _ and % in it match other tables too (a_b, axb).
@@ -349,10 +410,35 @@ public final class DatabaseSchemaReader {
             sqlType = exactType;
           }
         }
+        // Read as they are, small integers keep their size rather than becoming integer.
+        // MySQL's tinyint(1) is reported as BIT and stays a boolean.
+        int jdbcType = result.getInt("DATA_TYPE");
+        if (asIs && jdbcType == java.sql.Types.SMALLINT) {
+          sqlType = "smallint";
+        } else if (asIs && jdbcType == java.sql.Types.TINYINT && typeLower.equals("tinyint")) {
+          sqlType = typeLower;
+        }
         // MySQL's unsigned integers hold other values than the signed ones: read exactly, they
         // keep their type.
         if (exact && UNSIGNED_INTEGER.matcher(typeLower).matches()) {
           sqlType = typeLower;
+        }
+        // Types the general ones would change (PostgreSQL arrays, for example), as the database
+        // writes them.
+        String exactType = exactTypes.get(result.getString("COLUMN_NAME"));
+        if (exactType != null) {
+          sqlType = exactType;
+          // A database type named like a general one (PostgreSQL's json) is written as it is,
+          // not as the general type's mapping (jsonb).
+          if (exactType.equalsIgnoreCase(logicalType)) {
+            logicalType = null;
+          }
+        } else if (asIs && "varchar".equals(logicalType) && size != null
+            && size == Integer.MAX_VALUE) {
+          // A text type without a length (a PostgreSQL enum read as text) has no varchar size.
+          logicalType = "text";
+          sqlType = "text";
+          length = null;
         }
         columns.add(new SchemaModel.Column(
             result.getString("COLUMN_NAME"),
@@ -381,9 +467,9 @@ public final class DatabaseSchemaReader {
       columns.addAll(withRowId);
     }
     List<SchemaModel.ForeignKey> foreignKeys =
-        readForeignKeys(metadata, schemaCatalog, catalog, schema, table);
-    List<SchemaModel.Index> indexes =
-        readIndexes(metadata, schemaCatalog, catalog, schema, table).stream()
+        readForeignKeys(metadata, schemaCatalog, catalog, schema, table, asIs);
+    List<SchemaModel.Index> indexes = readIndexes(metadata, schemaCatalog, catalog, schema,
+        table, asIs, keptIndexes).stream()
         .filter(index -> !backsForeignKey(index, foreignKeys))
         .toList();
     return new SchemaModel.Table(table, columns, primaryKey, indexes, foreignKeys);
@@ -554,9 +640,15 @@ public final class DatabaseSchemaReader {
         .toList(), "PRIMARY".equals(constraintName) ? null : constraintName);
   }
 
+  /**
+   * The table's indexes. Columns an index only includes are never taken for keys; with
+   * {@code asIs}, the index also keeps its access method, key options, included columns and
+   * whether it belongs to a unique constraint, as far as the database's catalog tells them, and
+   * its name goes into {@code kept} so it isn't folded into a unique column.
+   */
   private static List<SchemaModel.Index> readIndexes(DatabaseMetaData metadata,
-      SchemaCatalog schemaCatalog, String catalog, String schema, String table)
-      throws SQLException {
+      SchemaCatalog schemaCatalog, String catalog, String schema, String table, boolean asIs,
+      Set<String> kept) throws SQLException {
     Map<String, List<IndexedColumn>> grouped = new LinkedHashMap<>();
     Map<String, Boolean> unique = new LinkedHashMap<>();
     List<String> primaryKeyIndexes = new ArrayList<>();
@@ -600,36 +692,59 @@ public final class DatabaseSchemaReader {
       SchemaCatalog.IndexDefinition definition = definitions.get(entry.getKey());
       Map<Integer, String> expressions = definition == null ? Map.of() : definition.expressions();
       String where = definition == null ? null : definition.where();
+      int keyCount = definition == null ? Integer.MAX_VALUE : definition.keyCount();
       // JDBC reports an expression as if it were a column name; the catalog tells them apart.
       // A real column whose name looks like an expression is kept as an exact name, so it is
       // quoted when written and never runs as SQL.
-      List<String> columns = entry.getValue().stream()
-          .sorted(Comparator.comparingInt(IndexedColumn::position))
-          .map(c -> {
-            int position = c.position();
-            if (expressions.containsKey(position)) {
-              return "(" + expressions.get(position) + ")";
-            }
-            return SchemaModel.indexExpression(c.name()) ? "\"" + c.name() + "\"" : c.name();
-          })
-          .toList();
-      if (unique.getOrDefault(entry.getKey(), false) && where == null
+      List<String> columns = new ArrayList<>();
+      List<String> keyOptions = new ArrayList<>();
+      List<String> include = new ArrayList<>();
+      for (IndexedColumn c : entry.getValue().stream()
+          .sorted(Comparator.comparingInt(IndexedColumn::position)).toList()) {
+        int position = c.position();
+        String name = SchemaModel.indexExpression(c.name()) ? "\"" + c.name() + "\"" : c.name();
+        if (position > keyCount) {
+          include.add(name);
+        } else {
+          columns.add(expressions.containsKey(position)
+              ? "(" + expressions.get(position) + ")" : name);
+          keyOptions.add(definition == null ? ""
+              : definition.keyOptions().getOrDefault(position, ""));
+        }
+      }
+      if (unique.getOrDefault(entry.getKey(), false) && where == null && include.isEmpty()
           && columns.equals(orderedPrimaryKey)) {
         continue;
       }
+      if (asIs && definition != null) {
+        // The names as read: only databases that keep unquoted names lower case describe their
+        // indexes, so lowerCaseNames never changes them before foldUniqueIndexes looks them up.
+        kept.add(table + "." + entry.getKey());
+      }
+      SchemaModel.IndexDetails details = !asIs || definition == null
+          ? SchemaModel.IndexDetails.NONE
+          : new SchemaModel.IndexDetails(definition.method(), keyOptions, include,
+              definition.nullsNotDistinct(), definition.constraint());
       indexes.add(new SchemaModel.Index(entry.getKey(),
           columns,
           unique.getOrDefault(entry.getKey(), false),
-          where));
+          where,
+          details));
     }
     return indexes;
   }
 
+  /**
+   * The table's foreign keys; with {@code asIs}, also what deleting or changing a referenced row
+   * does.
+   */
   private static List<SchemaModel.ForeignKey> readForeignKeys(DatabaseMetaData metadata,
-      SchemaCatalog schemaCatalog, String catalog, String schema, String table)
+      SchemaCatalog schemaCatalog, String catalog, String schema, String table, boolean asIs)
       throws SQLException {
     Map<String, List<ForeignKeyColumn>> grouped = new LinkedHashMap<>();
     Map<String, String> targetTables = new LinkedHashMap<>();
+    Map<String, String> onDelete = new LinkedHashMap<>();
+    Map<String, String> onUpdate = new LinkedHashMap<>();
     try (ResultSet result = schemaCatalog.importedKeys(metadata, catalog, schema, table)) {
       while (result.next()) {
         String name = result.getString("FK_NAME");
@@ -641,6 +756,10 @@ public final class DatabaseSchemaReader {
             new ForeignKeyColumn(result.getShort("KEY_SEQ"),
                 result.getString("FKCOLUMN_NAME"), result.getString("PKCOLUMN_NAME")));
         targetTables.put(fkName, result.getString("PKTABLE_NAME"));
+        if (asIs) {
+          onDelete.put(fkName, action(result, "DELETE_RULE"));
+          onUpdate.put(fkName, action(result, "UPDATE_RULE"));
+        }
       }
     }
     List<SchemaModel.ForeignKey> keys = new ArrayList<>();
@@ -652,9 +771,35 @@ public final class DatabaseSchemaReader {
           entry.getKey(),
           columns.stream().map(ForeignKeyColumn::name).toList(),
           targetTables.get(entry.getKey()),
-          columns.stream().map(ForeignKeyColumn::referencedName).toList()));
+          columns.stream().map(ForeignKeyColumn::referencedName).toList(),
+          onDelete.get(entry.getKey()),
+          onUpdate.get(entry.getKey())));
     }
     return keys;
+  }
+
+  /**
+   * A foreign key rule of {@code getImportedKeys} as SQL, or null for the default. RESTRICT
+   * counts as the default too: it differs from NO ACTION only in when the check runs, and some
+   * drivers report one for the other, which would write a clause the database doesn't accept.
+   */
+  static String action(ResultSet result, String column) {
+    try {
+      short rule = result.getShort(column);
+      if (result.wasNull()) {
+        return null;
+      }
+      return switch (rule) {
+        case DatabaseMetaData.importedKeyCascade -> "CASCADE";
+        case DatabaseMetaData.importedKeySetNull -> "SET NULL";
+        case DatabaseMetaData.importedKeySetDefault -> "SET DEFAULT";
+        default -> null;
+      };
+    } catch (SQLException e) {
+      Log.warn("Could not read the foreign key's {}, so it is left out: {}", column,
+          e.getMessage());
+      return null;
+    }
   }
 
   private static String logicalType(String typeName, int jdbcType) {

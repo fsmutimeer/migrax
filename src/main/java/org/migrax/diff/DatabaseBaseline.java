@@ -39,11 +39,31 @@ public final class DatabaseBaseline {
    */
   public static SchemaModel read(Connection connection, String schema, SchemaModel entities,
                                  boolean exact) throws SQLException {
+    return prepared(connection, schema, entities,
+        DatabaseSchemaReader.read(connection, schema, exact), false);
+  }
+
+  /**
+   * As {@link #read(Connection, String, SchemaModel)}, with the database read as it is
+   * ({@link DatabaseSchemaReader#readAsIs}), for a baseline that rebuilds it: names keep the
+   * database's spelling rather than the entities'.
+   *
+   * @since 0.20.0
+   */
+  public static SchemaModel readAsIs(Connection connection, String schema, SchemaModel entities)
+      throws SQLException {
+    return prepared(connection, schema, entities,
+        DatabaseSchemaReader.readAsIs(connection, schema), true);
+  }
+
+  /** The database as read, with the entities' sequences, name case, checks and comments. */
+  private static SchemaModel prepared(Connection connection, String schema,
+                                      SchemaModel entities, SchemaModel read, boolean asIs)
+      throws SQLException {
     SchemaModel database = withTableSequenceRows(connection, schema,
-        DatabaseSchemaReader.read(connection, schema, exact)
-            .withSequencesFrom(entities, DatabaseSchemaReader.sequenceNames(connection)),
+        read.withSequencesFrom(entities, DatabaseSchemaReader.sequenceNames(connection)),
         entities);
-    if (DatabaseSchemaReader.foldsNames(connection)) {
+    if (!asIs && DatabaseSchemaReader.foldsNames(connection)) {
       database = database.withNameCaseFrom(entities);
     }
     boolean keepsComments = Dialects.forProduct(connection.getMetaData()
@@ -101,6 +121,33 @@ public final class DatabaseBaseline {
   }
 
   /**
+   * The entity table for a database table: the same name, or else the one name that differs
+   * only in letter case or quotes (a database read as it is keeps its own spelling).
+   */
+  private static SchemaModel.Table entityTable(SchemaModel entities, String name) {
+    SchemaModel.Table table = entities.table(name);
+    if (table != null) {
+      return table;
+    }
+    java.util.List<SchemaModel.Table> matches = entities.tables().stream()
+        .filter(t -> SchemaModel.bareName(t.name()).equalsIgnoreCase(SchemaModel.bareName(name)))
+        .toList();
+    return matches.size() == 1 ? matches.get(0) : null;
+  }
+
+  /** The entity column for a database column, found the same way as {@link #entityTable}. */
+  private static SchemaModel.Column entityColumn(SchemaModel.Table entity, String name) {
+    SchemaModel.Column column = entity.column(name);
+    if (column != null) {
+      return column;
+    }
+    java.util.List<SchemaModel.Column> matches = entity.columns().stream()
+        .filter(c -> SchemaModel.bareName(c.name()).equalsIgnoreCase(SchemaModel.bareName(name)))
+        .toList();
+    return matches.size() == 1 ? matches.get(0) : null;
+  }
+
+  /**
    * Only the checks and comments the entities declare are Migrax's: others in the database
    * (Hibernate's enum checks, hand-written ones) are left out, so the first generate never
    * drops or clears them. Databases report a check's condition in their own words
@@ -112,12 +159,12 @@ public final class DatabaseBaseline {
                                               boolean keepsComments) {
     java.util.List<SchemaModel.Table> tables = new java.util.ArrayList<>();
     for (SchemaModel.Table table : database.tables()) {
-      SchemaModel.Table entity = entities.table(table.name());
+      SchemaModel.Table entity = entityTable(entities, table.name());
       java.util.List<SchemaModel.Check> checks = entity == null ? java.util.List.of()
           : table.checks().stream().map(check -> entityCheck(entity, check))
               .filter(java.util.Objects::nonNull).toList();
       java.util.List<SchemaModel.Column> columns = table.columns().stream().map(c -> {
-        SchemaModel.Column wanted = entity == null ? null : entity.column(c.name());
+        SchemaModel.Column wanted = entity == null ? null : entityColumn(entity, c.name());
         String comment = wanted == null || wanted.comment() == null ? null
             : keepsComments ? c.comment() : wanted.comment();
         return new SchemaModel.Column(c.name(), c.sqlType(), c.nullable(), c.length(),
@@ -142,9 +189,9 @@ public final class DatabaseBaseline {
   private static SchemaModel withSequenceDefaults(SchemaModel database, SchemaModel entities) {
     java.util.List<SchemaModel.Table> tables = new java.util.ArrayList<>();
     for (SchemaModel.Table table : database.tables()) {
-      SchemaModel.Table entity = entities.table(table.name());
+      SchemaModel.Table entity = entityTable(entities, table.name());
       java.util.List<SchemaModel.Column> columns = table.columns().stream().map(c -> {
-        SchemaModel.Column wanted = entity == null ? null : entity.column(c.name());
+        SchemaModel.Column wanted = entity == null ? null : entityColumn(entity, c.name());
         boolean ownSequence = c.identity() && c.sequenceName() != null && wanted != null
             && !wanted.identity()
             && (c.sequenceName().equalsIgnoreCase(wanted.sequenceName())

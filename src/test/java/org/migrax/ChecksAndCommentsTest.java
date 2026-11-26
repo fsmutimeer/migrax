@@ -249,6 +249,32 @@ class ChecksAndCommentsTest {
   }
 
   @Test
+  void checksAndCommentsAreKeptWhenEntityNamesDifferInCase() throws Exception {
+    String check = SchemaModel.checkConstraintName("product", "price >= 0");
+    try (java.sql.Connection connection = java.sql.DriverManager.getConnection(
+        "jdbc:h2:mem:case_checks;DB_CLOSE_DELAY=-1");
+         java.sql.Statement statement = connection.createStatement()) {
+      statement.execute("CREATE TABLE PRODUCT (ID bigint NOT NULL, PRICE integer NOT NULL, "
+          + "CONSTRAINT " + check + " CHECK (PRICE >= 0))");
+      statement.execute("COMMENT ON TABLE PRODUCT IS 'Things we sell'");
+      SchemaModel lower = model("price >= 0", "Things we sell", null);
+      SchemaModel.Table table = lower.table("product");
+      // Entities named in another case, as Quarkus' default naming or @Table(name = "...") do.
+      SchemaModel entities = new SchemaModel(List.of(new SchemaModel.Table("Product",
+          table.columns(), table.primaryKey(), table.indexes(), table.foreignKeys(),
+          table.checks(), table.comment())));
+      for (SchemaModel read : List.of(
+          org.migrax.diff.DatabaseBaseline.read(connection, null, entities),
+          org.migrax.diff.DatabaseBaseline.readAsIs(connection, null, entities))) {
+        SchemaModel.Table product = read.tables().get(0);
+        assertEquals(List.of(check), product.checks().stream().map(SchemaModel.Check::name)
+            .map(n -> n.toLowerCase(java.util.Locale.ROOT)).toList(), read.toString());
+        assertEquals("Things we sell", product.comment(), read.toString());
+      }
+    }
+  }
+
+  @Test
   void anUnnamedCheckHibernateCreatedIsNotAddedTwice() throws Exception {
     try (java.sql.Connection connection = java.sql.DriverManager.getConnection(
         "jdbc:h2:mem:unnamed_checks;DB_CLOSE_DELAY=-1");

@@ -184,6 +184,11 @@ public class PostgresDialect extends AbstractDialect {
    */
   @Override
   public String renderOnline(org.migrax.ops.Operation operation) {
+    if (operation instanceof org.migrax.ops.AddIndex x && x.index().details().constraint()) {
+      return "CREATE UNIQUE INDEX CONCURRENTLY " + q(x.index().name()) + " ON " + q(x.table())
+          + " " + indexKeys(x.index()) + ";\nALTER TABLE " + q(x.table()) + " ADD CONSTRAINT "
+          + q(x.index().name()) + " UNIQUE USING INDEX " + q(x.index().name());
+    }
     if (operation instanceof org.migrax.ops.AddIndex x) {
       return "CREATE " + (x.index().unique() ? "UNIQUE " : "") + "INDEX CONCURRENTLY "
           + q(x.index().name()) + " ON " + q(x.table()) + " " + indexKeys(x.index());
@@ -407,35 +412,125 @@ public class PostgresDialect extends AbstractDialect {
 
     /**
      * From {@code pg_index}: an entry whose {@code indkey} is 0 is an expression, which
-     * {@code pg_get_indexdef} writes out; {@code indpred} holds a partial index's condition.
+     * {@code pg_get_indexdef} writes out; {@code indpred} holds a partial index's condition, and
+     * {@code indnkeyatts} tells the keys from the included columns. A key's options are written
+     * as {@code pg_get_indexdef} writes them: a collation other than the column's, an operator
+     * class other than the type's default, {@code DESC}, and {@code NULLS} when not the default
+     * for that direction. {@code indnullsnotdistinct} (PostgreSQL 15+) is read through
+     * {@code to_jsonb} so the query runs on older servers too.
      */
     @Override
     public Map<String, IndexDefinition> indexDefinitions(Connection connection, String schema,
                                                          String table) {
       String namespace = schema == null ? "current_schema()" : "?";
       Map<String, Map<Integer, String>> expressions = new LinkedHashMap<>();
-      Map<String, String> conditions = new LinkedHashMap<>();
+      Map<String, Map<Integer, String>> options = new LinkedHashMap<>();
+      Map<String, String[]> indexes = new LinkedHashMap<>();
       for (String[] row : query(connection, "SELECT i.relname, k.n, "
           + "pg_get_indexdef(x.indexrelid, k.n, true), x.indkey[k.n - 1] = 0, "
-          + "pg_get_expr(x.indpred, x.indrelid, true) FROM pg_index x "
-          + "JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid "
+          + "pg_get_expr(x.indpred, x.indrelid, true), x.indnkeyatts, quote_ident(am.amname), "
+          + "x.indoption[k.n - 1], CASE WHEN opc.opcdefault THEN NULL "
+          + "WHEN pg_opclass_is_visible(opc.oid) THEN quote_ident(opc.opcname) "
+          + "ELSE quote_ident(ons.nspname) || '.' || quote_ident(opc.opcname) END, "
+          + "CASE WHEN a.attnum IS NOT NULL AND x.indcollation[k.n - 1] <> 0 "
+          + "AND x.indcollation[k.n - 1] <> a.attcollation THEN CASE "
+          + "WHEN pg_collation_is_visible(co.oid) THEN quote_ident(co.collname) "
+          + "ELSE quote_ident(cns.nspname) || '.' || quote_ident(co.collname) END END, "
+          + "to_jsonb(x) ->> 'indnullsnotdistinct', EXISTS (SELECT 1 FROM pg_constraint pc "
+          + "WHERE pc.conindid = x.indexrelid AND pc.contype = 'u') FROM pg_index x "
+          + "JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_am am ON am.oid = i.relam "
+          + "JOIN pg_class t ON t.oid = x.indrelid "
           + "JOIN pg_namespace n ON n.oid = t.relnamespace "
           + "CROSS JOIN LATERAL generate_series(1, x.indnkeyatts) AS k(n) "
-          + "WHERE (x.indexprs IS NOT NULL OR x.indpred IS NOT NULL) AND t.relname = ? "
-          + "AND n.nspname = " + namespace + " ORDER BY 1, 2", table, schema)) {
-        Map<Integer, String> entries =
-            expressions.computeIfAbsent(row[0], name -> new LinkedHashMap<>());
-        if ("t".equals(row[3]) || "true".equals(row[3])) {
-          entries.put(Integer.valueOf(row[1]), row[2]);
+          + "LEFT JOIN pg_opclass opc ON opc.oid = x.indclass[k.n - 1] "
+          + "LEFT JOIN pg_namespace ons ON ons.oid = opc.opcnamespace "
+          + "LEFT JOIN pg_attribute a ON a.attrelid = x.indrelid "
+          + "AND a.attnum = x.indkey[k.n - 1] AND x.indkey[k.n - 1] <> 0 "
+          + "LEFT JOIN pg_collation co ON co.oid = x.indcollation[k.n - 1] "
+          + "LEFT JOIN pg_namespace cns ON cns.oid = co.collnamespace "
+          + "WHERE t.relname = ? AND n.nspname = " + namespace + " ORDER BY 1, 2",
+          table, schema)) {
+        int position = Integer.parseInt(row[1]);
+        indexes.putIfAbsent(row[0], row);
+        if (isTrue(row[3])) {
+          expressions.computeIfAbsent(row[0], name -> new LinkedHashMap<>())
+              .put(position, row[2]);
         }
-        if (row[4] != null) {
-          conditions.put(row[0], row[4]);
+        String keyOption = keyOption(row[9], row[8],
+            row[7] == null ? 0 : Integer.parseInt(row[7]));
+        if (!keyOption.isEmpty()) {
+          options.computeIfAbsent(row[0], name -> new LinkedHashMap<>()).put(position, keyOption);
         }
       }
       Map<String, IndexDefinition> definitions = new LinkedHashMap<>();
-      expressions.forEach((name, entries) ->
-          definitions.put(name, new IndexDefinition(entries, conditions.get(name))));
+      indexes.forEach((name, row) -> definitions.put(name, new IndexDefinition(
+          expressions.getOrDefault(name, Map.of()), row[4], Integer.parseInt(row[5]),
+          "btree".equals(row[6]) ? null : row[6], options.getOrDefault(name, Map.of()),
+          isTrue(row[10]), isTrue(row[11]))));
       return definitions;
+    }
+
+    private static boolean isTrue(String value) {
+      return "t".equals(value) || "true".equals(value);
+    }
+
+    /**
+     * The text after an index key: its collation, operator class and order. In
+     * {@code indoption}, bit 1 is DESC and bit 2 NULLS FIRST; nulls come last ascending and first
+     * descending unless told otherwise.
+     */
+    static String keyOption(String collation, String operatorClass, int flags) {
+      boolean descending = (flags & 1) != 0;
+      boolean nullsFirst = (flags & 2) != 0;
+      List<String> parts = new ArrayList<>();
+      if (collation != null) {
+        parts.add("COLLATE " + collation);
+      }
+      if (operatorClass != null) {
+        parts.add(operatorClass);
+      }
+      if (descending) {
+        parts.add("DESC");
+      }
+      if (descending && !nullsFirst) {
+        parts.add("NULLS LAST");
+      } else if (!descending && nullsFirst) {
+        parts.add("NULLS FIRST");
+      }
+      return String.join(" ", parts);
+    }
+
+    /**
+     * {@code format_type} of the columns whose type the general types would change: arrays,
+     * {@code character(n)}, {@code json} (written back as {@code jsonb} otherwise), intervals,
+     * times and timestamps not declared with the general types' precision 6 (also those
+     * declared without one, as {@code timestamp}), ranges, money,
+     * network, geometric and bit-string types, and base types of extensions ({@code citext},
+     * {@code vector}, {@code geometry}). Enums,
+     * domains and composite types are left to the general types: a new database would need
+     * their {@code CREATE TYPE} first.
+     */
+    @Override
+    public Map<String, String> exactColumnTypes(Connection connection, String schema,
+                                                String table) {
+      String namespace = schema == null ? "current_schema()" : "?";
+      Map<String, String> types = new LinkedHashMap<>();
+      for (String[] row : query(connection, "SELECT a.attname, "
+          + "format_type(a.atttypid, a.atttypmod) FROM pg_attribute a "
+          + "JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+          + "JOIN pg_type t ON t.oid = a.atttypid LEFT JOIN pg_type e ON e.oid = t.typelem "
+          + "AND t.typcategory = 'A' WHERE c.relname = ? AND n.nspname = " + namespace
+          + " AND a.attnum > 0 AND NOT a.attisdropped AND ("
+          + "(t.typcategory = 'A' AND e.typtype IN ('b', 'r') AND e.typcategory <> 'E') "
+          + "OR (t.typtype IN ('b', 'r') AND t.typcategory <> 'A' "
+          + "AND (t.typcategory IN ('G', 'I', 'R', 'T', 'V') "
+          + "OR t.typname IN ('bpchar', 'json', 'xml', 'money', 'timetz', 'tsvector', "
+          + "'tsquery') OR t.typname IN ('time', 'timestamp', 'timestamptz') "
+          + "AND a.atttypmod <> 6 OR t.typnamespace <> 'pg_catalog'::regnamespace)))",
+          table, schema)) {
+        types.put(row[0], row[1]);
+      }
+      return types;
     }
 
     /** Objects with an extension dependency ({@code deptype 'e'}) in {@code pg_depend}. */

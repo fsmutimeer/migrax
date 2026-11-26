@@ -83,6 +83,7 @@ public final class Json {
             .append(",\"columns\":").append(arr(x.columns()))
             .append(",\"unique\":").append(x.unique())
             .append(x.where() == null ? "" : ",\"where\":" + q(x.where()))
+            .append(details(x.details()))
             .append('}').append(j + 1 < t.indexes().size() ? "," : "");
       }
       b.append(t.indexes().isEmpty() ? "" : NL + "      ").append("],").append(NL);
@@ -93,6 +94,8 @@ public final class Json {
             .append(",\"columns\":").append(arr(x.columns()))
             .append(",\"referencedTable\":").append(q(x.referencedTable()))
             .append(",\"referencedColumns\":").append(arr(x.referencedColumns()))
+            .append(x.onDelete() == null ? "" : ",\"onDelete\":" + q(x.onDelete()))
+            .append(x.onUpdate() == null ? "" : ",\"onUpdate\":" + q(x.onUpdate()))
             .append('}').append(j + 1 < t.foreignKeys().size() ? "," : "");
       }
       b.append(t.foreignKeys().isEmpty() ? "" : NL + "      ").append("]");
@@ -172,6 +175,15 @@ public final class Json {
     return x == null ? "null" : x.toString();
   }
 
+  /** An index's details, only those that differ from a plain index. */
+  private static String details(SchemaModel.IndexDetails d) {
+    return (d.method() == null ? "" : ",\"method\":" + q(d.method()))
+        + (d.keyOptions().isEmpty() ? "" : ",\"keyOptions\":" + arr(d.keyOptions()))
+        + (d.include().isEmpty() ? "" : ",\"include\":" + arr(d.include()))
+        + (d.nullsNotDistinct() ? ",\"nullsNotDistinct\":true" : "")
+        + (d.constraint() ? ",\"constraint\":true" : "");
+  }
+
   private static String arr(List<String> x) {
     StringBuilder b = new StringBuilder("[");
     for (int i = 0; i < x.size(); i++) {
@@ -248,7 +260,10 @@ public final class Json {
             str(x, "name"),
             strings((List<?>) x.get("columns")),
             bool(x, "unique"),
-            nullableStr(x, "where")));
+            nullableStr(x, "where"),
+            new SchemaModel.IndexDetails(nullableStr(x, "method"),
+                strings((List<?>) x.get("keyOptions")), strings((List<?>) x.get("include")),
+                bool(x, "nullsNotDistinct"), bool(x, "constraint"))));
       }
       List<SchemaModel.ForeignKey> fk = new ArrayList<>();
       for (Object fo : list(t, "foreignKeys")) {
@@ -257,7 +272,9 @@ public final class Json {
             str(x, "name"),
             strings((List<?>) x.get("columns")),
             str(x, "referencedTable"),
-            strings((List<?>) x.get("referencedColumns"))));
+            strings((List<?>) x.get("referencedColumns")),
+            nullableStr(x, "onDelete"),
+            nullableStr(x, "onUpdate")));
       }
       List<SchemaModel.Check> ck = new ArrayList<>();
       if (t.get("checks") instanceof List<?> checks) {

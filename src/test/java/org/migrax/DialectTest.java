@@ -161,6 +161,52 @@ class DialectTest {
             new SchemaModel.Index("idx_plain", List.of("email"), false))));
   }
 
+  @Test void writesTheIndexDefinitionReadExactlyFromPostgreSql() {
+    var details = new SchemaModel.IndexDetails("gin", List.of("gin_trgm_ops", ""),
+        List.of("note"), false);
+    var index = new SchemaModel.Index("idx_name_trgm", List.of("(lower(name))", "id"), false,
+        "id > 0", details);
+    assertEquals("CREATE INDEX idx_name_trgm ON people USING gin "
+        + "((lower(name)) gin_trgm_ops, id) INCLUDE (note) WHERE id > 0",
+        new PostgresDialect().render(new org.migrax.ops.AddIndex("people", index)));
+    var unique = new SchemaModel.Index("uk_people_born", List.of("born"), true, null,
+        new SchemaModel.IndexDetails(null, List.of("COLLATE \"C\" DESC NULLS LAST"), List.of(),
+            true));
+    assertEquals("CREATE UNIQUE INDEX uk_people_born ON people "
+        + "(born COLLATE \"C\" DESC NULLS LAST) NULLS NOT DISTINCT",
+        new PostgresDialect().render(new org.migrax.ops.AddIndex("people", unique)));
+  }
+
+  @Test void writesAUniqueConstraintReadFromPostgreSqlAsAConstraint() {
+    var index = new SchemaModel.Index("uq_people_code", List.of("code", "name"), true, null,
+        new SchemaModel.IndexDetails(null, List.of(), List.of("note"), true, true));
+    var add = new org.migrax.ops.AddIndex("people", index);
+    assertEquals("ALTER TABLE people ADD CONSTRAINT uq_people_code UNIQUE NULLS NOT DISTINCT "
+        + "(code, name) INCLUDE (note)", new PostgresDialect().render(add));
+    assertEquals("CREATE UNIQUE INDEX CONCURRENTLY uq_people_code ON people (code, name) "
+        + "INCLUDE (note) NULLS NOT DISTINCT;\nALTER TABLE people ADD CONSTRAINT uq_people_code "
+        + "UNIQUE USING INDEX uq_people_code", new PostgresDialect().renderOnline(add));
+    assertEquals("ALTER TABLE people DROP CONSTRAINT uq_people_code", new PostgresDialect()
+        .render(new org.migrax.ops.DropIndex("people", "uq_people_code", true)));
+    assertEquals("DROP INDEX uq_people_code", new PostgresDialect()
+        .render(new org.migrax.ops.DropIndex("people", "uq_people_code")));
+  }
+
+  @Test void writesForeignKeyActionsWhereTheDatabaseHasThem() {
+    var key = new SchemaModel.ForeignKey("fk_child_parent", List.of("parent_id"), "parent",
+        List.of("id"), "CASCADE", "SET NULL");
+    var add = new org.migrax.ops.AddForeignKey("child", key);
+    assertEquals("ALTER TABLE child ADD CONSTRAINT fk_child_parent FOREIGN KEY (parent_id) "
+        + "REFERENCES parent (id) ON DELETE CASCADE ON UPDATE SET NULL",
+        new PostgresDialect().render(add));
+    assertEquals("ALTER TABLE child ADD CONSTRAINT fk_child_parent FOREIGN KEY (parent_id) "
+        + "REFERENCES parent (id) ON DELETE CASCADE", new OracleDialect().render(add));
+    assertEquals("ALTER TABLE child ADD CONSTRAINT fk_child_parent FOREIGN KEY (parent_id) "
+        + "REFERENCES parent (id)", new PostgresDialect().render(new org.migrax.ops.AddForeignKey(
+            "child", new SchemaModel.ForeignKey("fk_child_parent", List.of("parent_id"), "parent",
+                List.of("id")))));
+  }
+
   @Test void writesPlainIdentifiersUnquotedAndQuotesReservedWords() {
     var plain = new AddColumn("users", column("display_name", "varchar", true, 100));
     assertEquals("ALTER TABLE users ADD COLUMN display_name varchar(100)",

@@ -39,7 +39,7 @@ final class SchemaFile {
    * Part of the cache key. Raise it whenever {@link DatabaseSchemaReader} or the naming below
    * reads the same file differently, so caches written by older versions are read again.
    */
-  private static final int READER_VERSION = 2;
+  private static final int READER_VERSION = 3;
 
   /** Names databases make up for unnamed constraints and indexes. */
   private static final Pattern MADE_UP_NAME = Pattern.compile("(?i)sys_c\\d+"
@@ -291,8 +291,7 @@ final class SchemaFile {
       List<SchemaModel.Index> indexes = t.indexes().stream()
           .map(i -> i.withName(own(i.name(), indexName(t.name(), i)))).toList();
       List<SchemaModel.ForeignKey> keys = t.foreignKeys().stream()
-          .map(k -> new SchemaModel.ForeignKey(own(k.name(), foreignKeyName(t.name(), k)),
-              k.columns(), k.referencedTable(), k.referencedColumns())).toList();
+          .map(k -> k.withName(own(k.name(), foreignKeyName(t.name(), k)))).toList();
       List<SchemaModel.Check> checks = t.checks().stream()
           .map(c -> new SchemaModel.Check(own(c.name(),
               SchemaModel.checkConstraintName(t.name(), c.expression())), c.expression()))
@@ -325,7 +324,8 @@ final class SchemaFile {
       List<SchemaModel.Index> indexes = renamed(t.indexes(), i -> !i.name().equals(
           indexName(t.name(), i)) ? i : old.indexes().stream()
           .filter(o -> o.unique() == i.unique() && same(o.columns(), i.columns())
-              && java.util.Objects.equals(o.where(), i.where()))
+              && java.util.Objects.equals(o.where(), i.where())
+              && o.details().equals(i.details()))
           .findFirst().map(o -> i.withName(o.name()))
           .orElse(i));
       List<SchemaModel.ForeignKey> keys = renamed(t.foreignKeys(), k -> !k.name().equals(
@@ -333,8 +333,7 @@ final class SchemaFile {
           .filter(o -> same(o.columns(), k.columns())
               && o.referencedTable().equalsIgnoreCase(k.referencedTable())
               && same(o.referencedColumns(), k.referencedColumns()))
-          .findFirst().map(o -> new SchemaModel.ForeignKey(o.name(), k.columns(),
-              k.referencedTable(), k.referencedColumns()))
+          .findFirst().map(o -> k.withName(o.name()))
           .orElse(k));
       List<SchemaModel.Check> checks = renamed(t.checks(), c -> !c.name().equals(
           SchemaModel.checkConstraintName(t.name(), c.expression())) ? c : old.checks().stream()
