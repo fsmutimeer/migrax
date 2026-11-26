@@ -74,7 +74,7 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
           : new PrimaryKey(map.apply(table.primaryKey().columns()),
               table.primaryKey().constraintName());
       List<Index> indexes = table.indexes().stream()
-          .map(i -> new Index(i.name(), map.apply(i.columns()), i.unique())).toList();
+          .map(i -> i.withColumns(map.apply(i.columns()))).toList();
       List<ForeignKey> keys = table.foreignKeys().stream().map(k -> {
         Map<String, String> target = columnNames.getOrDefault(k.referencedTable(), Map.of());
         return new ForeignKey(k.name(), map.apply(k.columns()),
@@ -250,11 +250,11 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
       List<Index> indexes = new ArrayList<>();
       for (Index index : table.indexes()) {
         Index match = old.indexes().stream()
-            .filter(i -> i.columns().equals(index.columns()) && i.unique() == index.unique())
+            .filter(i -> i.columns().equals(index.columns()) && i.unique() == index.unique()
+                && Objects.equals(i.where(), index.where()))
             .findFirst().orElse(null);
         boolean sameNameExists = old.indexes().stream().anyMatch(i -> i.name().equals(index.name()));
-        indexes.add(match != null && !sameNameExists
-            ? new Index(match.name(), index.columns(), index.unique()) : index);
+        indexes.add(match != null && !sameNameExists ? index.withName(match.name()) : index);
       }
       List<Check> checks = new ArrayList<>();
       for (Check check : table.checks()) {
@@ -269,6 +269,16 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
           checks, table.comment()));
     }
     return new SchemaModel(result, named.sequences());
+  }
+
+  /**
+   * Whether an index entry is an expression rather than a column: it is written in parentheses
+   * ({@code (lower(email))}), as an index definition may spell one.
+   *
+   * @since 0.20.0
+   */
+  public static boolean indexExpression(String entry) {
+    return entry != null && entry.length() > 2 && entry.startsWith("(") && entry.endsWith(")");
   }
 
   /**
@@ -446,7 +456,32 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
     public PrimaryKey { columns = List.copyOf(columns); }
     public PrimaryKey(List<String> columns) { this(columns, null); }
   }
-  public record Index(String name, List<String> columns, boolean unique){ public Index{columns=List.copyOf(columns);} }
+  /**
+   * An index. An entry of {@code columns} in parentheses is an expression the database indexes
+   * instead of a column ({@code (lower(email))}); dialects write it as it is.
+   *
+   * @param where the condition of a partial index, as the database writes it, or null for an
+   *     index on every row (since 0.20.0)
+   */
+  public record Index(String name, List<String> columns, boolean unique, String where) {
+    public Index {
+      columns = List.copyOf(columns);
+    }
+
+    public Index(String name, List<String> columns, boolean unique) {
+      this(name, columns, unique, null);
+    }
+
+    /** This index under another name. */
+    public Index withName(String newName) {
+      return new Index(newName, columns, unique, where);
+    }
+
+    /** This index on other columns, keeping its expressions and condition. */
+    public Index withColumns(List<String> newColumns) {
+      return new Index(name, newColumns, unique, where);
+    }
+  }
   public record ForeignKey(String name, List<String> columns, String referencedTable, List<String> referencedColumns){ public ForeignKey{columns=List.copyOf(columns); referencedColumns=List.copyOf(referencedColumns);} }
   /**
    * A sequence. A database sequence by default; with {@code table}, a row in a table that

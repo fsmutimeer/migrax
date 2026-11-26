@@ -98,7 +98,8 @@ public final class DatabaseSchemaReader {
         : new SchemaModel.PrimaryKey(fold(table.primaryKey().columns()),
             fold(table.primaryKey().constraintName()));
     List<SchemaModel.Index> indexes = table.indexes().stream()
-        .map(i -> new SchemaModel.Index(fold(i.name()), fold(i.columns()), i.unique()))
+        .map(i -> new SchemaModel.Index(fold(i.name()), fold(i.columns()), i.unique(),
+            i.where()))
         .toList();
     List<SchemaModel.ForeignKey> keys = table.foreignKeys().stream()
         .map(k -> new SchemaModel.ForeignKey(fold(k.name()), fold(k.columns()),
@@ -128,7 +129,7 @@ public final class DatabaseSchemaReader {
     List<SchemaModel.Index> remaining = new ArrayList<>();
     java.util.Set<String> uniqueColumns = new java.util.HashSet<>();
     for (SchemaModel.Index index : table.indexes()) {
-      if (index.unique() && index.columns().size() == 1
+      if (index.unique() && index.where() == null && index.columns().size() == 1
           && table.column(index.columns().get(0)) != null) {
         uniqueColumns.add(index.columns().get(0));
       } else {
@@ -592,18 +593,34 @@ public final class DatabaseSchemaReader {
         unique.put(name, !result.getBoolean("NON_UNIQUE") || uniqueKeys.contains(name));
       }
     }
+    Map<String, SchemaCatalog.IndexDefinition> definitions = grouped.isEmpty() ? Map.of()
+        : schemaCatalog.indexDefinitions(metadata.getConnection(), schema, table);
     List<SchemaModel.Index> indexes = new ArrayList<>();
     for (var entry : grouped.entrySet()) {
+      SchemaCatalog.IndexDefinition definition = definitions.get(entry.getKey());
+      Map<Integer, String> expressions = definition == null ? Map.of() : definition.expressions();
+      String where = definition == null ? null : definition.where();
+      // JDBC reports an expression as if it were a column name; the catalog tells them apart.
+      // A real column whose name looks like an expression is kept as an exact name, so it is
+      // quoted when written and never runs as SQL.
       List<String> columns = entry.getValue().stream()
           .sorted(Comparator.comparingInt(IndexedColumn::position))
-          .map(IndexedColumn::name)
+          .map(c -> {
+            int position = c.position();
+            if (expressions.containsKey(position)) {
+              return "(" + expressions.get(position) + ")";
+            }
+            return SchemaModel.indexExpression(c.name()) ? "\"" + c.name() + "\"" : c.name();
+          })
           .toList();
-      if (unique.getOrDefault(entry.getKey(), false) && columns.equals(orderedPrimaryKey)) {
+      if (unique.getOrDefault(entry.getKey(), false) && where == null
+          && columns.equals(orderedPrimaryKey)) {
         continue;
       }
       indexes.add(new SchemaModel.Index(entry.getKey(),
           columns,
-          unique.getOrDefault(entry.getKey(), false)));
+          unique.getOrDefault(entry.getKey(), false),
+          where));
     }
     return indexes;
   }

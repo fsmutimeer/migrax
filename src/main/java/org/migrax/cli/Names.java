@@ -31,7 +31,9 @@ final class Names {
       }
       for (SchemaModel.Index index : table.indexes()) {
         check(index.name(), "An index of " + in, source);
-        checkAll(index.columns(), "An index of " + in, source);
+        // Expressions are SQL as the database writes it, like check expressions, not names.
+        checkAll(index.columns().stream().filter(c -> !SchemaModel.indexExpression(c)).toList(),
+            "An index of " + in, source);
       }
       for (SchemaModel.ForeignKey key : table.foreignKeys()) {
         check(key.name(), "A foreign key of " + in, source);

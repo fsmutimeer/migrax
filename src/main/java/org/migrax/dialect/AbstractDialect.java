@@ -60,7 +60,7 @@ public abstract class AbstractDialect implements Dialect {
     if (o instanceof DropPrimaryKey x) return dropPrimaryKey(x.table(), x.constraintName());
     if (o instanceof AddIndex x) {
       return "CREATE " + (x.index().unique() ? "UNIQUE " : "") + "INDEX " + q(x.index().name())
-          + " ON " + tableName(x.table()) + " (" + join(x.index().columns()) + ")";
+          + " ON " + tableName(x.table()) + " " + indexKeys(x.index());
     }
     if (o instanceof DropIndex x) return dropIndex(x.table(), x.name());
     if (o instanceof AddForeignKey x) {
@@ -132,6 +132,17 @@ public abstract class AbstractDialect implements Dialect {
 
   protected String join(List<String> values) {
     return values.stream().map(this::q).collect(Collectors.joining(", "));
+  }
+
+  /**
+   * What an index covers, after {@code ON table}: its columns and expressions in parentheses,
+   * then the condition of a partial index.
+   */
+  protected String indexKeys(SchemaModel.Index index) {
+    String entries = index.columns().stream()
+        .map(entry -> SchemaModel.indexExpression(entry) ? entry : q(entry))
+        .collect(Collectors.joining(", "));
+    return "(" + entries + ")" + (index.where() == null ? "" : " WHERE " + index.where());
   }
 
   // ------------------------------------------------------------------ tables and columns

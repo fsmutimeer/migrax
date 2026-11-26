@@ -35,8 +35,9 @@ import static org.junit.jupiter.api.Assertions.fail;
  * it before committing. Never record again to make a failing test pass: find out why the
  * output changed.
  *
- * <p>Not covered, because Migrax's model can't express them: unnamed checks, descending,
- * partial and expression indexes, and foreign key actions.
+ * <p>Not covered, because Migrax's model can't express them: unnamed checks, descending indexes
+ * and foreign key actions. Partial and expression indexes (PostgreSQL, YugabyteDB) are checked
+ * in {@code DatabaseEngineIT}.
  *
  * <p>The files pin what the reader returns, so that a change to it can't go unnoticed.
  */
@@ -264,7 +265,10 @@ final class SchemaReaderGolden {
       }
       out.append("  ").append(table.primaryKey()).append('\n');
       for (SchemaModel.Index index : table.indexes()) {
-        out.append("  ").append(index).append('\n');
+        // Written as before partial indexes were read, so the files of plain indexes stay valid.
+        out.append("  Index[name=").append(index.name()).append(", columns=")
+            .append(index.columns()).append(", unique=").append(index.unique())
+            .append(index.where() == null ? "" : ", where=" + index.where()).append("]\n");
       }
       for (SchemaModel.ForeignKey key : table.foreignKeys()) {
         out.append("  ").append(key).append('\n');

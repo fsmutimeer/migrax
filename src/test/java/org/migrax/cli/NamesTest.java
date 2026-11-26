@@ -85,10 +85,16 @@ class NamesTest {
           () -> Names.check(new SchemaModel(List.of(), List.of(sequence)), "x"),
           sequence.toString());
     }
-    // Comments and check expressions are text, not names: line breaks are fine there.
+    // Comments, check expressions and index expressions are text, not names: line breaks are
+    // fine there. An exact name that looks like an expression is still a name.
     Names.check(new SchemaModel(List.of(new SchemaModel.Table("t", List.of(ok), null,
-        List.of(), List.of(), List.of(new SchemaModel.Check("c", "id >\n 0")), "two\nlines"))),
+        List.of(new SchemaModel.Index("i", List.of("(CASE\n WHEN id > 0 THEN 1 END)"), false)),
+        List.of(), List.of(new SchemaModel.Check("c", "id >\n 0")), "two\nlines"))),
         "x");
+    assertThrows(UsageException.class, () -> Names.check(new SchemaModel(List.of(
+        new SchemaModel.Table("t", List.of(ok), null,
+            List.of(new SchemaModel.Index("i", List.of("\"(a\nb)\""), false)), List.of()))),
+        "x"));
   }
 
   @Test

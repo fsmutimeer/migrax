@@ -7,6 +7,7 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -28,13 +29,23 @@ public final class CockroachDialect extends PostgresDialect {
     return "cockroachdb";
   }
 
-  /** CockroachDB has no extensions that own tables: no need to ask. */
+  /**
+   * CockroachDB has no extensions that own tables: no need to ask. Its {@code pg_index} is an
+   * emulation of PostgreSQL's that PostgreSQL's index query isn't tested against, so indexes are
+   * read as plain column lists, as before.
+   */
   @Override
   public SchemaCatalog schemaCatalog() {
     return new Catalog() {
       @Override
       public Set<String> extensionObjects(Connection connection, String schema) {
         return Set.of();
+      }
+
+      @Override
+      public Map<String, IndexDefinition> indexDefinitions(Connection connection,
+          String schema, String table) {
+        return Map.of();
       }
     };
   }

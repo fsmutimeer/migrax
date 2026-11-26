@@ -296,8 +296,7 @@ public final class Renames {
             : new SchemaModel.PrimaryKey(swap(table.primaryKey().columns(), rename),
                 table.primaryKey().constraintName());
         List<SchemaModel.Index> indexes = table.indexes().stream()
-            .map(i -> own ? new SchemaModel.Index(i.name(), swap(i.columns(), rename), i.unique())
-                : i)
+            .map(i -> own ? i.withColumns(swap(i.columns(), rename)) : i)
             .toList();
         List<SchemaModel.ForeignKey> keys = table.foreignKeys().stream()
             .map(k -> new SchemaModel.ForeignKey(k.name(),

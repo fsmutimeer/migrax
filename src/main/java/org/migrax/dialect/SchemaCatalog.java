@@ -133,6 +133,35 @@ public class SchemaCatalog {
   }
 
   /**
+   * What JDBC metadata doesn't tell about an index: which of its entries are expressions, and the
+   * condition of a partial index.
+   *
+   * @param expressions the expression at each 1-based position that indexes one instead of a
+   *     column, as the database writes it
+   * @param where the condition of a partial index, or null
+   * @since 0.20.0
+   */
+  public record IndexDefinition(Map<Integer, String> expressions, String where) {
+    public IndexDefinition {
+      expressions = Map.copyOf(expressions);
+    }
+  }
+
+  /**
+   * The table's indexes on expressions or with a condition, by index name as the database spells
+   * it. None by default: the indexes are read as plain column lists.
+   *
+   * @param connection the connection
+   * @param schema the schema read, or null for the connection's default
+   * @param table the table, as the database spells it
+   * @return the definitions; empty when there are none or they can't be read
+   */
+  public Map<String, IndexDefinition> indexDefinitions(Connection connection, String schema,
+                                                       String table) {
+    return Map.of();
+  }
+
+  /**
    * Indexes the database made for a table's foreign keys, which the entities don't declare.
    * None by default.
    *

@@ -396,7 +396,7 @@ public final class SqliteDialect extends AbstractDialect {
     statements.add("ALTER TABLE " + q(temporary) + " RENAME TO " + q(name));
     for (SchemaModel.Index index : after.indexes()) {
       statements.add("CREATE " + (index.unique() ? "UNIQUE " : "") + "INDEX " + q(index.name())
-          + " ON " + q(name) + " (" + join(index.columns()) + ")");
+          + " ON " + q(name) + " " + indexKeys(index));
     }
     if (!after.foreignKeys().isEmpty()) {
       statements.add("CREATE TEMP TABLE migrax_foreign_key_check (broken integer "

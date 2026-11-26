@@ -35,6 +35,20 @@ class DatabaseSchemaReaderTest {
   }
 
   @Test
+  void anIndexedColumnNamedLikeAnExpressionIsWrittenQuoted() throws Exception {
+    try (var connection = DriverManager.getConnection("jdbc:h2:mem:expression_like_name");
+         var statement = connection.createStatement()) {
+      statement.execute("CREATE TABLE T (ID INT, \"(a); DROP TABLE t; --)\" INT)");
+      statement.execute("CREATE INDEX IDX_T_ODD ON T (\"(a); DROP TABLE t; --)\")");
+      var index = DatabaseSchemaReader.read(connection).table("t").indexes().stream()
+          .filter(i -> i.name().equals("idx_t_odd")).findFirst().orElseThrow();
+      assertEquals(List.of("\"(a); DROP TABLE t; --)\""), index.columns());
+      assertEquals("CREATE INDEX idx_t_odd ON t (\"(a); DROP TABLE t; --)\")",
+          new PostgresDialect().render(new org.migrax.ops.AddIndex("t", index)));
+    }
+  }
+
+  @Test
   void aTableNameIsNotAPattern() throws Exception {
     try (var connection = DriverManager.getConnection("jdbc:h2:mem:table_pattern");
          var statement = connection.createStatement()) {
