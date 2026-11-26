@@ -6,6 +6,10 @@ All notable changes to Migrax are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Checked on Neon (PostgreSQL 17). Migrations need the connection string without `-pooler`:
+  Neon's pooler can lose the lock Migrax holds while it migrates.
+
 ## [0.20.0-rc.3] - 2026-11-26
 
 Release candidate for 0.20.0, for testing.

@@ -26,23 +26,26 @@ only plans), pass `--dialect`.
 
 Databases that speak PostgreSQL's or MySQL's protocol use that driver and dialect; there is
 nothing extra to set up. These are tested with every build (see
-[Testing against real engines](#testing-against-real-engines)):
+[Testing against real engines](#testing-against-real-engines)), except Neon, which runs only
+as a hosted service and was checked by hand (PostgreSQL 17, 2026-11-26):
 
 | Database | Connect with | Notes |
 |---|---|---|
 | Supabase (Postgres 17) | `jdbc:postgresql://` | Use the direct connection or the session pooler (see below) |
+| Neon (Postgres 17) | `jdbc:postgresql://` | Use the connection string without `-pooler` in the host name (see below) |
 | AlloyDB Omni 17 | `jdbc:postgresql://` | Same SQL as PostgreSQL |
 | PostgreSQL with TimescaleDB, PostGIS or pgvector | `jdbc:postgresql://` | The extensions' own tables are left alone (see below) |
 | Vitess 24 (PlanetScale) | `jdbc:mysql://` | `generate --zero-downtime` can't be used (see below) |
 | Percona Server for MySQL 8.4 | `jdbc:mysql://` | Same SQL as MySQL |
 
-Services that run one of these engines, such as Amazon Aurora, Google AlloyDB or Neon, connect
-the same way, but are not part of the test suite yet.
+Services that run one of these engines, such as Amazon Aurora or Google AlloyDB, connect the
+same way, but are not tested yet.
 
 **Connection poolers.** On PostgreSQL, the migration lock is a session lock, so `migrate` needs
 one database session from start to end. Connect directly or through a pooler in session mode
-(on Supabase, the direct connection or the session pooler), not through a pooler in
-transaction mode.
+(on Supabase, the direct connection or the session pooler; on Neon, the connection string
+without `-pooler`), not through a pooler in transaction mode. Your application can keep using
+the pooler.
 
 **Extensions.** Tables, views and sequences that belong to a PostgreSQL extension (PostGIS's
 `spatial_ref_sys`, the views of `pg_stat_statements`) are not part of the schema Migrax reads:
