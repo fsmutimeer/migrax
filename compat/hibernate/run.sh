@@ -2,8 +2,9 @@
 # Hibernate compatibility matrix: for each Hibernate version, copies the fixture project, pins
 # that version (Hibernate 4 and 5 also switch the entities to javax.persistence; Hibernate 8
 # moves the comments onto @Table and @Column), then runs Migrax doctor, generate, migrate, check
-# and verify on H2. verify replays the migrations on a fresh database, has that Hibernate version
-# validate the schema, and round-trips the rollbacks.
+# and verify on H2, and doctor with PostgreSQL, MySQL and MariaDB settings. verify replays the
+# migrations on a fresh database, has that Hibernate version validate the schema, and
+# round-trips the rollbacks.
 #
 # Usage: compat/hibernate/run.sh [version ...]     (default: the versions below)
 # Set MIGRAX to the launcher to test (default: migrax on PATH). Exits 1 if any version fails.
@@ -57,6 +58,20 @@ for v in $VERSIONS; do
   "$MIGRAX" doctor > doctor.log 2>&1
   reader=$(grep -o -E "Entities: [0-9]+ table\(s\) under com.matrix \([^)]*\)" doctor.log \
     | sed 's/.*(//; s/)//')
+  # Each database names its own Hibernate dialect, which this version must have. doctor
+  # reports the reader without a live database, so these need no server.
+  # Hibernate 4 has no sequences on MySQL and MariaDB, which the fixture's ids use, so
+  # applications there can't map these entities on those databases either.
+  others=""
+  urls="jdbc:postgresql://localhost:1/x"
+  [[ $v != 4.* ]] && urls="$urls jdbc:mysql://localhost:1/x jdbc:mariadb://localhost:1/x"
+  for url in $urls; do
+    MIGRAX_DATABASE_URL="$url" "$MIGRAX" doctor --no-build > doctor-other.log 2>&1
+    if ! grep -q -F "com.matrix (Hibernate $v mapping)" doctor-other.log; then
+      others="$others ${url#jdbc:}"
+      { echo "----- doctor with $url"; cat doctor-other.log; } >> doctor.log
+    fi
+  done
   "$MIGRAX" generate --no-build --no-input > generate.log 2>&1; gen=$?
   "$MIGRAX" migrate --no-build > migrate.log 2>&1; mig=$?
   "$MIGRAX" check --no-build > check.log 2>&1; chk=$?
@@ -69,6 +84,7 @@ for v in $VERSIONS; do
   [[ $gen -ne 0 || $mig -ne 0 || $chk -ne 0 || $ver -ne 0 ]] && status=FAILED
   [[ $reader != "Hibernate $v mapping" ]] && status=FAILED
   [[ $validation != "Hibernate $v schema validation" ]] && status=FAILED
+  [[ -n $others ]] && status=FAILED
   # The fixture's @Check, and its @Comment on Hibernate 6+, must be in the migration.
   grep -q "balance >= 0" src/main/resources/db/migration/*.sql || status=FAILED
   # And no other check: the ones Hibernate derives (enum, discriminator, list order) stay out.
@@ -77,8 +93,9 @@ for v in $VERSIONS; do
   [[ $v != [45].* ]] && ! grep -q "People who buy" src/main/resources/db/migration/*.sql \
     && status=FAILED
   [[ $status == FAILED ]] && failed=1
-  printf '%-14s %-6s reader=[%s] generate=%s migrate=%s check=%s verify=%s validation=[%s]\n' \
-    "$v" "$status" "${reader:-?}" "$gen" "$mig" "$chk" "$ver" "${validation:-?}"
+  printf '%-14s %-6s reader=[%s] generate=%s migrate=%s check=%s verify=%s validation=[%s]%s\n' \
+    "$v" "$status" "${reader:-?}" "$gen" "$mig" "$chk" "$ver" "${validation:-?}" \
+    "${others:+ not read through Hibernate with:$others}"
   if [[ $status == FAILED ]]; then
     for log in doctor generate migrate check verify; do
       echo "----- $v $log.log"; tail -n 20 "$log.log"
