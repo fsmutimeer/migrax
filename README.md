@@ -50,7 +50,7 @@ Successfully applied migration '0002_add_customers_phone.sql'.
 |---|---|
 | Frameworks | Spring Boot, Quarkus, Micronaut 4 and 5, Helidon 4, Jakarta EE and plain Hibernate |
 | Any language | Python, Node.js, Go, .NET, PHP, Ruby and others: Migrax applies hand-written SQL migrations ([how](https://migrax.org/frameworks/any-language/)) |
-| JPA providers | Hibernate 4.0 to 7.4, EclipseLink 2.7 to 4.0, OpenJPA 3.2 and 4.1, each read through its own mapping |
+| JPA providers | Hibernate 4.0 to 7.4, EclipseLink 2.7 to 5.0, OpenJPA 3.2 and 4.1, each read through its own mapping |
 | Without JPA | Spring Data JDBC 3.0 to 4.1, Micronaut Data 4 and 5, each read through its own mapping |
 | Databases | PostgreSQL, CockroachDB, YugabyteDB, MySQL 8, MariaDB, TiDB, SQL Server, Oracle 12c+, H2, HSQLDB, Derby, SQLite |
 | Works with | Supabase, Neon, AlloyDB Omni, Vitess (PlanetScale), Percona Server, PostgreSQL with TimescaleDB, PostGIS or pgvector |

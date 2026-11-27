@@ -367,7 +367,7 @@ public final class ModelExtractor {
         false, loader);
     java.util.Set<Class<?>> roots = new java.util.TreeSet<>(
         java.util.Comparator.comparing(Class::getName));
-    for (Class<?> type : org.migrax.util.ClassScanner.scan(loader, basePackage,
+    for (Class<?> type : org.migrax.util.ClassScanner.scanMapped(loader, basePackage,
         c -> c.isAnnotationPresent(table) || c.isInterface() && repository.isAssignableFrom(c))) {
       Class<?> root = type.isInterface() ? domainType(type, repository) : type;
       if (root != null && !root.isInterface() && !otherStore(root)) {

@@ -19,7 +19,6 @@ import java.util.Set;
 
 import org.eclipse.persistence.descriptors.ClassDescriptor;
 import org.eclipse.persistence.internal.databaseaccess.DatabasePlatform;
-import org.eclipse.persistence.internal.databaseaccess.FieldTypeDefinition;
 import org.eclipse.persistence.internal.jpa.EntityManagerFactoryDelegate;
 import org.eclipse.persistence.internal.sessions.DatabaseSessionImpl;
 import org.eclipse.persistence.sequencing.DefaultSequence;
@@ -246,13 +245,12 @@ public final class EclipseLinkSchemaReader {
     if (("blob".equals(logical) || "clob".equals(logical)) && ownLobTypes) {
       // Serialized values, byte and char arrays: where Migrax's own large-object type doesn't
       // fit EclipseLink (PostgreSQL's oid, MySQL's 64 KB blob), the type EclipseLink uses.
-      FieldTypeDefinition definition = types.getFieldTypeDefinition(type);
+      ColumnType definition = ColumnType.of(types, type);
       if (definition == null) {
-        definition = types.getFieldTypeDefinition("blob".equals(logical) ? byte[].class
-            : char[].class);
+        definition = ColumnType.of(types, "blob".equals(logical) ? byte[].class : char[].class);
       }
-      String sqlType = definition == null || definition.getName() == null ? logical
-          : definition.getName().toLowerCase(Locale.ROOT);
+      String sqlType = definition == null || definition.name() == null ? logical
+          : definition.name().toLowerCase(Locale.ROOT);
       return new SchemaModel.Column(name, sqlType, nullable, null, null, null, null,
           field.isUnique(), identity, null, logical);
     }
@@ -290,22 +288,68 @@ public final class EclipseLinkSchemaReader {
     if (c == java.util.UUID.class) return "uuid";
     if (c == char[].class || c == Character[].class || c == java.sql.Clob.class) return "clob";
     // byte[], Blob and anything stored serialized.
-    FieldTypeDefinition definition = types.getFieldTypeDefinition(c);
-    String name = definition == null || definition.getName() == null ? ""
-        : definition.getName().toLowerCase(Locale.ROOT);
+    ColumnType definition = ColumnType.of(types, c);
+    String name = definition == null || definition.name() == null ? ""
+        : definition.name().toLowerCase(Locale.ROOT);
     return name.contains("char") || name.contains("text") || name.contains("clob") ? "clob"
         : "blob";
   }
 
   private static int defaultSize(Class<?> type, DatabasePlatform types, int fallback) {
-    FieldTypeDefinition definition = types.getFieldTypeDefinition(type);
-    return definition != null && definition.isSizeAllowed() && definition.getDefaultSize() > 0
-        ? definition.getDefaultSize() : fallback;
+    ColumnType definition = ColumnType.of(types, type);
+    return definition != null && definition.sizeAllowed() && definition.defaultSize() > 0
+        ? definition.defaultSize() : fallback;
   }
 
   private static int defaultSubSize(Class<?> type, DatabasePlatform types) {
-    FieldTypeDefinition definition = types.getFieldTypeDefinition(type);
-    return definition == null ? 0 : definition.getDefaultSubSize();
+    ColumnType definition = ColumnType.of(types, type);
+    return definition == null ? 0 : definition.defaultSubSize();
+  }
+
+  /**
+   * The column type EclipseLink uses for a Java type. EclipseLink 4 and older describe it with
+   * FieldTypeDefinition (platform.getFieldTypeDefinition), EclipseLink 5 with
+   * FieldDefinition.DatabaseType (platform.getDatabaseTypes). Both are read by reflection, as
+   * Migrax compiles against one EclipseLink and runs against the application's.
+   */
+  private record ColumnType(String name, boolean sizeAllowed, int defaultSize,
+                            int defaultSubSize) {
+    static ColumnType of(DatabasePlatform platform, Class<?> type) {
+      if (type == null) {
+        return null;
+      }
+      try {
+        Method older = method(platform.getClass(), "getFieldTypeDefinition", Class.class);
+        if (older != null) {
+          Object definition = older.invoke(platform, type);
+          return definition == null ? null : new ColumnType(
+              (String) call(definition, "getName"), (Boolean) call(definition, "isSizeAllowed"),
+              (Integer) call(definition, "getDefaultSize"),
+              (Integer) call(definition, "getDefaultSubSize"));
+        }
+        Map<?, ?> all = (Map<?, ?>) call(platform, "getDatabaseTypes");
+        Object databaseType = all == null ? null : all.get(type);
+        return databaseType == null ? null : new ColumnType(
+            (String) call(databaseType, "name"), (Boolean) call(databaseType, "allowSize"),
+            (Integer) call(databaseType, "defaultSize"),
+            (Integer) call(databaseType, "defaultSubSize"));
+      } catch (ReflectiveOperationException e) {
+        throw new IllegalStateException("Migrax can't read the column types of this "
+            + "EclipseLink version.", e);
+      }
+    }
+
+    private static Method method(Class<?> type, String name, Class<?>... parameters) {
+      try {
+        return type.getMethod(name, parameters);
+      } catch (NoSuchMethodException e) {
+        return null;
+      }
+    }
+
+    private static Object call(Object target, String name) throws ReflectiveOperationException {
+      return target.getClass().getMethod(name).invoke(target);
+    }
   }
 
   private static String key(String table, String column) {

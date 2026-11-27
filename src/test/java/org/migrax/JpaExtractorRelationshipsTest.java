@@ -45,6 +45,15 @@ class JpaExtractorRelationshipsTest {
   }
 
   @Test
+  void anExplicitTargetEntityWinsOverTheCollectionsInterfaceType() throws Exception {
+    // Found on Eclipse hawkBit: Set<TargetTag> tags with targetEntity = JpaTargetTag.class.
+    SchemaModel schema = new JpaExtractor().extract("org.migrax.model.interfacefixtures");
+    SchemaModel.Table link = schema.table("device_tag");
+    assertNotNull(link);
+    assertEquals("label", link.foreignKeys().get(1).referencedTable());
+  }
+
+  @Test
   void rejectsRelationshipToCompositeIdInsteadOfEmittingAnIncorrectForeignKey() {
     IllegalArgumentException error = assertThrows(
         IllegalArgumentException.class,

@@ -11,6 +11,16 @@ All notable changes to Migrax are listed here. The format follows
   Neon's pooler can lose the lock Migrax holds while it migrates.
 
 ### Fixed
+- Entities are read through EclipseLink 5's own mapping. Before, EclipseLink 5.0 failed with a
+  missing method and Migrax fell back to scanning annotations.
+- The annotation scanner takes a collection's `targetEntity` over its element type, so
+  `Set<Tag> tags` with `@ManyToMany(targetEntity = JpaTag.class)` maps to `JpaTag`. Before, it
+  took the interface `Tag` and stopped.
+- A class under the entity package that can't be loaded no longer stops the entity scan when it
+  has no mapping annotation, such as a helper for an optional library that isn't on the
+  classpath. An entity that can't be loaded still stops it, naming the class.
+- On MySQL, the MariaDB driver no longer logs `Unknown table 'SEQUENCES' in
+  information_schema` while Migrax looks for sequences.
 - `import flyway` records a Flyway baseline migration (`B1_20_0__all.sql`) that Flyway ran.
   Before, it stayed pending, and the `migrate` that import suggests would have run it again on
   the live database. `migrate` understands `B<version>__name.sql` files: a new database runs

@@ -466,7 +466,13 @@ public class MySqlDialect extends AbstractDialect {
     public List<String> sequenceNames(Connection connection) throws SQLException {
       List<String> found = new ArrayList<>();
       try {
-        found.addAll(super.sequenceNames(connection));
+        // Only where the view exists: on MySQL the failed query made the MariaDB driver log a
+        // warning of its own.
+        if (!names(connection, "SELECT table_name FROM information_schema.tables WHERE "
+            + "UPPER(table_schema) = 'INFORMATION_SCHEMA' AND UPPER(table_name) = 'SEQUENCES'")
+            .isEmpty()) {
+          found.addAll(super.sequenceNames(connection));
+        }
       } catch (SQLException e) {
         Log.debug("No information_schema.sequences: {}", e.getMessage());
       }
