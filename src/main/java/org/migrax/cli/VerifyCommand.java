@@ -25,6 +25,7 @@ import java.sql.Connection;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /** {@code migrax verify}: apply all migrations to a throwaway database and validate. */
@@ -56,8 +57,11 @@ final class VerifyCommand implements Command {
         Starts a throwaway database (H2, HSQLDB and Derby in memory, Docker for other
         engines), applies every migration, then checks the result: Hibernate's schema
         validation when Hibernate is in the project, otherwise a structural comparison with the
-        entities. It also tests every rollback script on its own: it rolls the migration back,
-        applies it again and checks that the schema is the same, so a broken script is named.""";
+        entities. On a database that had differences when it was adopted with 'migrax import', a
+        wrong column type found by Hibernate's validation is checked again structurally,
+        leaving out the differences the database already had when it was adopted. It also
+        tests every rollback script on its own: it rolls the migration back, applies it again
+        and checks that the schema is the same, so a broken script is named.""";
   }
 
   @Override
@@ -117,6 +121,7 @@ final class VerifyCommand implements Command {
 
         String hibernate = ModelExtractor.hibernateVersion(loader);
         List<String> problems = new ArrayList<>();
+        String hibernateError = null;
         // Not every database passes Hibernate's validator (Dialect.hibernateValidationWorks);
         // those get the structural comparison.
         boolean validated = false;
@@ -126,12 +131,9 @@ final class VerifyCommand implements Command {
             && project.extractorMode() != ModelExtractor.Mode.ANNOTATIONS
             && ModelExtractor.matchingEntities(loader, packageName, hibernate)) {
           try {
-            String error = ModelExtractor.validateWithHibernate(loader, packageName,
+            hibernateError = ModelExtractor.validateWithHibernate(loader, packageName,
                 project.naming(), dialect, project.hibernateSettings(), database.url(),
                 database.user(), database.password());
-            if (error != null) {
-              problems.add(error);
-            }
             report.put("validation", "Hibernate " + hibernate + " schema validation");
             validated = true;
           } catch (Exception | LinkageError e) {
@@ -149,14 +151,31 @@ final class VerifyCommand implements Command {
         boolean noEntities = validated && !schemaFile
             && JpaExtractor.scanEntities(loader, packageName).isEmpty()
             && !hasMappingFile(loader);
-        if (!validated) {
+        List<List<String>> known = SnapshotStore.knownDifferences(project.snapshot());
+        boolean adopted = validated && hibernateError != null
+            && Adopted.applies(hibernateError, known);
+        if (!validated || adopted) {
           SchemaModel expected = project.extract(dialect).model();
-          noEntities = !schemaFile && expected.tables().isEmpty();
+          if (!validated) {
+            noEntities = !schemaFile && expected.tables().isEmpty();
+          }
           SchemaModel actual = DatabaseSchemaReader.read(connection, null, schemaFile);
-          SchemaComparator.withoutKnown(SchemaComparator.compare(expected, actual, dialect.id()),
-                  SnapshotStore.knownDifferences(project.snapshot()))
-              .forEach(d -> problems.add(d.toString()));
+          List<String> structural = SchemaComparator.withoutKnown(
+                  SchemaComparator.compare(expected, actual, dialect.id()), known)
+              .stream().map(SchemaComparator.Difference::toString).toList();
+          if (adopted) {
+            Adopted result = Adopted.of(hibernateError, structural, known.size());
+            problems.addAll(result.problems());
+            report.put("hibernateValidation", hibernateError);
+            if (result.warning() != null) {
+              Log.warn(result.warning());
+            }
+          } else {
+            problems.addAll(structural);
+          }
           report.put("validation", "structural comparison");
+        } else if (hibernateError != null) {
+          problems.add(hibernateError);
         }
         if (noEntities) {
           Log.warn("verify found no entities, so nothing was compared with them. Build the "
@@ -196,6 +215,42 @@ final class VerifyCommand implements Command {
       out.println(ok ? "Verified." : "Verification failed.");
     }
     return ok ? OK : ERROR;
+  }
+
+  /**
+   * What verify reports when Hibernate's validation failed on a database adopted with import.
+   * Such a database can differ from the entities in ways it always had; Hibernate's validation
+   * knows nothing of them and stops at the first one, so the structural comparison, which leaves
+   * them out, decides. Only for a wrong column type: the structural comparison doesn't see other
+   * problems Hibernate reports, such as a missing sequence, nor an integer column narrowed to
+   * smallint.
+   *
+   * @param problems what fails verify: none when the structural comparison found nothing,
+   *     otherwise its problems and Hibernate's
+   * @param warning Hibernate's message explained, when it doesn't fail verify; otherwise null
+   */
+  record Adopted(List<String> problems, String warning) {
+    /** Whether a failed Hibernate validation is checked again structurally. */
+    static boolean applies(String hibernateError, List<List<String>> known) {
+      // Hibernate's message text: "wrong column type encountered" since Hibernate 5,
+      // "Wrong column type in ..." on Hibernate 4.
+      return !known.isEmpty()
+          && hibernateError.toLowerCase(Locale.ROOT).contains("wrong column type");
+    }
+
+    static Adopted of(String hibernateError, List<String> structural, int known) {
+      if (!structural.isEmpty()) {
+        List<String> all = new ArrayList<>(structural);
+        all.add(hibernateError);
+        return new Adopted(all, null);
+      }
+      return new Adopted(List.of(), "Hibernate's schema validation failed: " + hibernateError
+          + ". Hibernate stops at the first difference and does not know the " + known
+          + " difference(s) recorded when this database was adopted. verify compared the "
+          + "schema structurally without them and found nothing else. Hibernate's other "
+          + "checks, such as sequences, did not run. If you changed this column's type in a "
+          + "migration since the import, check that migration.");
+    }
   }
 
   /** Whether the project maps entities in XML: orm.xml, or a mapping-file in persistence.xml. */

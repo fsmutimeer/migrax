@@ -11,6 +11,13 @@ All notable changes to Migrax are listed here. The format follows
   Neon's pooler can lose the lock Migrax holds while it migrates.
 
 ### Fixed
+- `verify` passes on a database adopted with `import` whose column types differ from the
+  entities in ways it already had. Hibernate's schema validation knows nothing of the
+  differences recorded at the adoption and stops at the first one, so after it reports a wrong
+  column type `verify` now compares the schema structurally without those differences, and
+  shows Hibernate's message as a warning (`verify --json`: `hibernateValidation`). Other
+  validation failures still fail `verify`. Found on Keycloak 14 and 16 (Hibernate 5.3), whose
+  changelog makes a column `smallint` where the entity maps `int`.
 - Entities are now read through Hibernate's own mapping on Hibernate 5.0 to 5.3 with
   PostgreSQL or YugabyteDB, 5.0 to 5.3 with CockroachDB, 5.0 to 5.2 with MySQL or TiDB, and 5.0
   and 5.1 with MariaDB. Before, `migrax doctor` warned "Could not load requested class" and

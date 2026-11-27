@@ -567,13 +567,16 @@ class CommandsTest {
   /** A database with the entity's table that Migrax has never managed. */
   private void existingDatabaseWithoutMigrations() throws Exception {
     generateAndMigrate();
-    try (Stream<Path> files = Files.walk(migrations())) {
-      files.sorted(java.util.Comparator.reverseOrder()).map(Path::toFile)
-          .forEach(java.io.File::delete);
-    }
-    try (Stream<Path> files = Files.walk(project.resolve(".migrax"))) {
-      files.sorted(java.util.Comparator.reverseOrder()).map(Path::toFile)
-          .forEach(java.io.File::delete);
+    forgetMigrations();
+  }
+
+  /** Removes the migrations, the snapshot and Migrax's tables, keeping the schema. */
+  private void forgetMigrations() throws Exception {
+    for (Path folder : java.util.List.of(migrations(), project.resolve(".migrax"))) {
+      try (Stream<Path> files = Files.walk(folder)) {
+        files.sorted(java.util.Comparator.reverseOrder()).map(Path::toFile)
+            .forEach(java.io.File::delete);
+      }
     }
     execute("DROP TABLE migrax_history");
     execute("DROP TABLE migrax_failures");
@@ -1095,6 +1098,42 @@ class CommandsTest {
     assertFalse(org.migrax.diff.SnapshotStore.knownDifferences(snapshot).isEmpty());
     Result added = cli("plan");
     assertTrue(added.out().contains("add column sample_entity.name"), added.out());
+  }
+
+  @Test
+  void verifyAcceptsAWrongColumnTypeTheAdoptedDatabaseAlreadyHad() throws Exception {
+    setUp();
+    String entities = "org.migrax.hibernate.fixtures";
+    assertEquals(0, cli("generate", "--package", entities).code());
+    assertEquals(0, cli("migrate", "--package", entities).code());
+    Result plain = cli("verify", "--package", entities, "--skip-rollbacks");
+    assertEquals(0, plain.code(), plain.all());
+    assertTrue(plain.out().contains("schema validation)"), plain.out());
+
+    // The database Migrax adopts has a column of another type than the entity maps.
+    execute("ALTER TABLE Tag ALTER COLUMN label SET DATA TYPE INTEGER");
+    forgetMigrations();
+    execute("CREATE TABLE DATABASECHANGELOG (ID VARCHAR(255), AUTHOR VARCHAR(255))");
+    Result imported = cli("import", "liquibase", "--package", entities);
+    assertEquals(0, imported.code(), imported.all());
+
+    Result verify = cli("verify", "--package", entities, "--skip-rollbacks");
+    assertEquals(0, verify.code(), verify.all());
+    assertTrue(verify.err().contains("Hibernate's schema validation failed:"), verify.err());
+    assertTrue(verify.err().contains("wrong column type"), verify.err());
+    assertTrue(verify.out().contains("Schema matches the entities (structural comparison)."),
+        verify.out());
+    Result json = cli("verify", "--json", "--package", entities, "--skip-rollbacks");
+    assertTrue(json.out().contains("\"hibernateValidation\""), json.out());
+
+    // A migration written since then that the structural comparison reports still fails
+    // verify, with Hibernate's message too. Hibernate itself ignores an extra column.
+    Files.writeString(migrations().resolve("0002_stray.sql"),
+        "ALTER TABLE Customer ADD COLUMN stray INT;\n");
+    Result broken = cli("verify", "--package", entities, "--skip-rollbacks");
+    assertEquals(1, broken.code(), broken.all());
+    assertTrue(broken.out().toLowerCase(java.util.Locale.ROOT).contains("stray"), broken.out());
+    assertTrue(broken.out().contains("wrong column type"), broken.out());
   }
 
   @Test

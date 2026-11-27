@@ -382,7 +382,7 @@ Checks pending migrations (or the given files, or `--all`) for statements that b
 migrax verify [--url <scratch-db>] [--skip-rollbacks]
 ```
 
-Starts a throwaway database (H2, HSQLDB and Derby in memory, Docker for other engines), applies every migration, then checks the result: Hibernate's schema validation when Hibernate is in the project, otherwise a structural comparison with the entities. It also tests every rollback script on its own: it rolls the migration back, applies it again and checks that the schema is the same, so a broken script is named.
+Starts a throwaway database (H2, HSQLDB and Derby in memory, Docker for other engines), applies every migration, then checks the result: Hibernate's schema validation when Hibernate is in the project, otherwise a structural comparison with the entities. On a database that had differences when it was adopted with `migrax import`, a wrong column type found by Hibernate's validation is checked again structurally, leaving out the differences the database already had when it was adopted. It also tests every rollback script on its own: it rolls the migration back, applies it again and checks that the schema is the same, so a broken script is named.
 
 | Option | Meaning |
 |---|---|
