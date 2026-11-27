@@ -11,6 +11,11 @@ All notable changes to Migrax are listed here. The format follows
   Neon's pooler can lose the lock Migrax holds while it migrates.
 
 ### Fixed
+- Entities are now read through Hibernate's own mapping on Hibernate 5.0 to 5.3 with
+  PostgreSQL or YugabyteDB, 5.0 to 5.3 with CockroachDB, 5.0 to 5.2 with MySQL or TiDB, and 5.0
+  and 5.1 with MariaDB. Before, `migrax doctor` warned "Could not load requested class" and
+  Migrax used annotation scanning, which misses the tables of `Map` element collections. Found
+  on Keycloak 19 (Hibernate 5.3): 81 tables instead of 70.
 - PostgreSQL and YugabyteDB: indexes on expressions (`(lower(email))`) and partial indexes
   (`... WHERE deleted_at IS NULL`) read from an existing database keep their expressions and
   conditions. Before, an expression was written as a quoted column name, so the baseline

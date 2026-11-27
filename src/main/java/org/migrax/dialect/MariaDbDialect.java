@@ -19,8 +19,13 @@ public final class MariaDbDialect extends MySqlDialect {
     if (hibernateMajor == 4) {
       return super.hibernateDialects(hibernateMajor);
     }
-    return java.util.List.of(hibernateMajor == 5 ? "org.hibernate.dialect.MariaDB103Dialect"
-        : "org.hibernate.dialect.MariaDBDialect");
+    if (hibernateMajor == 5) {
+      // Hibernate 5.0 and 5.1 have no MariaDB dialect yet: their MySQL 5.7 one is the closest.
+      // It has no sequences, so sequence ids are read as next_val tables there.
+      return java.util.List.of("org.hibernate.dialect.MariaDB103Dialect",
+          "org.hibernate.dialect.MySQL57InnoDBDialect");
+    }
+    return java.util.List.of("org.hibernate.dialect.MariaDBDialect");
   }
 
   @Override

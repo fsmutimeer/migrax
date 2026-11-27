@@ -281,16 +281,24 @@ class DialectCapabilitiesTest {
         Map.entry("hsqldb", List.of("org.hibernate.dialect.HSQLDialect")),
         Map.entry("derby", List.of("org.hibernate.dialect.DerbyDialect",
             "org.hibernate.community.dialect.DerbyDialect")));
+    // Hibernate 5.0 to 5.3 lack the newest names, so older ones follow as fallbacks.
+    List<String> postgres5 = List.of("org.hibernate.dialect.PostgreSQL10Dialect",
+        "org.hibernate.dialect.PostgreSQL95Dialect", "org.hibernate.dialect.PostgreSQL94Dialect");
+    List<String> mysql5 = List.of("org.hibernate.dialect.MySQL8Dialect",
+        "org.hibernate.dialect.MySQL57Dialect", "org.hibernate.dialect.MySQL57InnoDBDialect");
     Map<String, List<String>> hibernate5 = Map.ofEntries(
-        Map.entry("postgresql", List.of("org.hibernate.dialect.PostgreSQL10Dialect")),
-        Map.entry("mysql", List.of("org.hibernate.dialect.MySQL8Dialect")),
-        Map.entry("mariadb", List.of("org.hibernate.dialect.MariaDB103Dialect")),
-        Map.entry("tidb", List.of("org.hibernate.dialect.MySQL8Dialect")),
+        Map.entry("postgresql", postgres5),
+        Map.entry("mysql", mysql5),
+        Map.entry("mariadb", List.of("org.hibernate.dialect.MariaDB103Dialect",
+            "org.hibernate.dialect.MySQL57InnoDBDialect")),
+        Map.entry("tidb", mysql5),
         Map.entry("sqlserver", List.of("org.hibernate.dialect.SQLServer2012Dialect")),
         Map.entry("oracle", List.of("org.hibernate.dialect.Oracle12cDialect")),
         Map.entry("h2", List.of("org.hibernate.dialect.H2Dialect")),
-        Map.entry("cockroachdb", List.of("org.hibernate.dialect.CockroachDB201Dialect")),
-        Map.entry("yugabytedb", List.of("org.hibernate.dialect.PostgreSQL10Dialect")),
+        Map.entry("cockroachdb", List.of("org.hibernate.dialect.CockroachDB201Dialect",
+            "org.hibernate.dialect.CockroachDB192Dialect",
+            "org.hibernate.dialect.PostgreSQL95Dialect", "org.hibernate.dialect.PostgreSQL94Dialect")),
+        Map.entry("yugabytedb", postgres5),
         Map.entry("sqlite", List.of()),
         Map.entry("hsqldb", List.of("org.hibernate.dialect.HSQLDialect")),
         Map.entry("derby", List.of("org.hibernate.dialect.DerbyTenSevenDialect")));

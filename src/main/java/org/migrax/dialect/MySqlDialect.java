@@ -82,15 +82,19 @@ public class MySqlDialect extends AbstractDialect {
 
   /**
    * Hibernate 5's unversioned MySQLDialect describes very old servers; its resolver picks
-   * MySQL8Dialect for current ones.
+   * MySQL8Dialect for current ones. Hibernate 5.0 to 5.2 don't have that class yet, so the newest
+   * one they have is used there.
    */
   @Override
   public java.util.List<String> hibernateDialects(int hibernateMajor) {
     if (hibernateMajor == 4) {
       return java.util.List.of("org.hibernate.dialect.MySQL5InnoDBDialect");
     }
-    return java.util.List.of(hibernateMajor == 5 ? "org.hibernate.dialect.MySQL8Dialect"
-        : "org.hibernate.dialect.MySQLDialect");
+    if (hibernateMajor == 5) {
+      return java.util.List.of("org.hibernate.dialect.MySQL8Dialect",
+          "org.hibernate.dialect.MySQL57Dialect", "org.hibernate.dialect.MySQL57InnoDBDialect");
+    }
+    return java.util.List.of("org.hibernate.dialect.MySQLDialect");
   }
 
   @Override

@@ -77,8 +77,13 @@ public final class CockroachDialect extends PostgresDialect {
     if (hibernateMajor == 4) {
       return super.hibernateDialects(hibernateMajor);
     }
-    return List.of(hibernateMajor == 5 ? "org.hibernate.dialect.CockroachDB201Dialect"
-        : "org.hibernate.dialect.CockroachDialect");
+    if (hibernateMajor == 5) {
+      // Hibernate 5 has CockroachDB dialects only from 5.4: older ones get the PostgreSQL one.
+      return List.of("org.hibernate.dialect.CockroachDB201Dialect",
+          "org.hibernate.dialect.CockroachDB192Dialect",
+          "org.hibernate.dialect.PostgreSQL95Dialect", "org.hibernate.dialect.PostgreSQL94Dialect");
+    }
+    return List.of("org.hibernate.dialect.CockroachDialect");
   }
 
   @Override
