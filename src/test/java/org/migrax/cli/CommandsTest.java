@@ -983,6 +983,32 @@ class CommandsTest {
   }
 
   @Test
+  void importsAFlywayBaselineMigration() throws Exception {
+    setUp();
+    Files.createDirectories(migrations());
+    // Found on Eclipse hawkBit 1.2.1: the database was created from a baseline migration.
+    Files.writeString(migrations().resolve("B1_20_0__baseline.sql"),
+        "CREATE TABLE legacy (id INT);\n");
+    Files.writeString(migrations().resolve("V1_20_1__more.sql"),
+        "ALTER TABLE legacy ADD COLUMN note VARCHAR(20);\n");
+    execute("CREATE TABLE legacy (id INT, note VARCHAR(20))");
+    execute("CREATE TABLE \"schema_version\" (\"installed_rank\" INT, \"version\" "
+        + "VARCHAR(50), \"type\" VARCHAR(20), \"script\" VARCHAR(1000), \"success\" BOOLEAN)");
+    execute("INSERT INTO \"schema_version\" VALUES (1, '1.20.0', 'SQL_BASELINE', "
+        + "'MYSQL/B1_20_0__baseline.sql', TRUE), (2, '1.20.1', 'SQL', "
+        + "'MYSQL/V1_20_1__more.sql', TRUE)");
+
+    Result imported = cli("import", "flyway", "--table", "schema_version");
+    assertEquals(0, imported.code(), imported.all());
+    assertTrue(imported.out().contains("Recorded 2 migration(s)"), imported.out());
+    Result status = cli("status");
+    assertTrue(status.out().contains("\n2 applied."), status.out());
+    Result migrate = cli("migrate");
+    assertEquals(0, migrate.code(), migrate.all());
+    assertFalse(migrate.out().contains("Applying migration"), migrate.out());
+  }
+
+  @Test
   void aFlywayImportWithoutReadableEntitiesStillRecordsTheHistory() throws Exception {
     setUp();
     Files.createDirectories(migrations());

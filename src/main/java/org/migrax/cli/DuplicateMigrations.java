@@ -3,9 +3,7 @@ package org.migrax.cli;
 import org.migrax.runner.Migration;
 import org.migrax.runner.MigrationLoader;
 import org.migrax.runner.MigrationRunner;
-import org.migrax.runner.SqlScript;
 import org.migrax.util.Log;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.util.ArrayList;
@@ -44,10 +42,8 @@ final class DuplicateMigrations {
   /** Versioned files per migration number, excluding squashed ranges. */
   private static Map<String, List<String>> groups(Path folder) throws Exception {
     List<Path> files = MigrationLoader.sqlFiles(folder);
-    Set<String> replaced = new HashSet<>();
-    for (Path file : files) {
-      replaced.addAll(SqlScript.directiveValues(Files.readString(file), "replaces"));
-    }
+    // Squashed ranges, and the files a baseline migration (B3__all.sql next to V3__c.sql) holds.
+    Set<String> replaced = MigrationRunner.replacedVersions(Migration.load(files));
     Map<String, List<String>> groups = new TreeMap<>();
     for (Path file : files) {
       String name = file.getFileName().toString();

@@ -28,7 +28,7 @@ import java.util.regex.Pattern;
  * @since 0.1.0
  */
 public final class Importer {
-  private static final Pattern FLYWAY_VERSION = Pattern.compile("^[vV]([0-9]+(?:[._][0-9]+)*)__");
+  private static final Pattern FLYWAY_VERSION = Pattern.compile("^[vVbB]([0-9]+(?:[._][0-9]+)*)__");
 
   private Importer() {}
 
@@ -41,8 +41,8 @@ public final class Importer {
 
   /**
    * Records every migration Flyway applied successfully as applied in Migrax's history. Flyway's
-   * {@code V1__init.sql} and {@code R__views.sql} files keep working unchanged: Migrax orders
-   * them by version and re-runs repeatable files when they change.
+   * {@code V1__init.sql}, {@code B5__all.sql} and {@code R__views.sql} files keep working
+   * unchanged: Migrax orders them by version and re-runs repeatable files when they change.
    */
   public static Report flyway(Connection connection, Path folder, String historyTable)
       throws Exception {
@@ -57,7 +57,9 @@ public final class Importer {
       String version = row[0];
       String type = row[1] == null ? "" : row[1].toUpperCase(Locale.ROOT);
       String script = row[2];
-      if (type.contains("BASELINE")) {
+      // 'flyway baseline' leaves a BASELINE row without a file. A baseline migration
+      // (B1_20_0__all.sql, SQL_BASELINE) is a file Flyway ran, recorded below like the others.
+      if ("BASELINE".equals(type)) {
         baseline = version;
         continue;
       }

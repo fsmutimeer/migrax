@@ -47,7 +47,7 @@ final class ImportCommand implements Command {
   public String description() {
     return """
         flyway: records every migration in flyway_schema_history as applied, so Migrax
-        continues where Flyway stopped; V*__ and R__ files keep working.
+        continues where Flyway stopped; V*__, B*__ and R__ files keep working.
         liquibase: writes a baseline migration with the current schema and records it.
         Then it lists the dependencies, build plugins and settings of Flyway or Liquibase
         still in the project, each with its file and line, so you can remove them.

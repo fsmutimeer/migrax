@@ -192,29 +192,39 @@ public final class MigrationRunner {
 
   /**
    * Orders by version: the leading number of {@code 0002_add_email.sql}, or the dotted version
-   * of {@code V1.10__name.sql} / {@code V1_10__name.sql}; then by name.
+   * of {@code V1.10__name.sql} / {@code V1_10__name.sql} (and of a baseline migration,
+   * {@code B1_10__name.sql}); then by name.
    */
   public static int compareMigrationFilenames(String n1, String n2) {
     List<java.math.BigInteger> v1 = versionParts(n1);
     List<java.math.BigInteger> v2 = versionParts(n2);
     if (!v1.isEmpty() && !v2.isEmpty()) {
-      for (int i = 0; i < Math.max(v1.size(), v2.size()); i++) {
-        java.math.BigInteger a = i < v1.size() ? v1.get(i) : java.math.BigInteger.ZERO;
-        java.math.BigInteger b = i < v2.size() ? v2.get(i) : java.math.BigInteger.ZERO;
-        int cmp = a.compareTo(b);
-        if (cmp != 0) {
-          return cmp;
-        }
+      int cmp = compareVersions(v1, v2);
+      if (cmp != 0) {
+        return cmp;
       }
     }
     return n1.compareTo(n2);
+  }
+
+  private static int compareVersions(List<java.math.BigInteger> v1,
+                                     List<java.math.BigInteger> v2) {
+    for (int i = 0; i < Math.max(v1.size(), v2.size()); i++) {
+      java.math.BigInteger a = i < v1.size() ? v1.get(i) : java.math.BigInteger.ZERO;
+      java.math.BigInteger b = i < v2.size() ? v2.get(i) : java.math.BigInteger.ZERO;
+      int cmp = a.compareTo(b);
+      if (cmp != 0) {
+        return cmp;
+      }
+    }
+    return 0;
   }
 
   /** Version numbers of a migration name, empty when it has none. */
   public static List<java.math.BigInteger> versionParts(String name) {
     List<java.math.BigInteger> parts = new ArrayList<>();
     int separator = name.indexOf("__");
-    if ((name.startsWith("V") || name.startsWith("v")) && separator > 1) {
+    if (prefixedName(name) && separator > 1) {
       String version = name.substring(1, separator);
       if (version.matches("[0-9]+([._][0-9]+)*")) {
         for (String part : version.split("[._]")) {
@@ -228,6 +238,96 @@ public final class MigrationRunner {
       parts.add(new java.math.BigInteger(matcher.group(1)));
     }
     return parts;
+  }
+
+  /** Names with a version after a V or B prefix: {@code V1_2__name.sql}, {@code B5__all.sql}. */
+  private static final Pattern PREFIXED_VERSION =
+      Pattern.compile("[vVbB][0-9]+(?:[._][0-9]+)*__.*");
+
+  /** Baseline migrations: {@code B5__all.sql} holds the schema as of version 5. */
+  private static final Pattern BASELINE_NAME = Pattern.compile("[bB][0-9]+(?:[._][0-9]+)*__.*");
+
+  /** Whether the name starts with a V or B prefix (the version is checked by the caller). */
+  private static boolean prefixedName(String name) {
+    return !name.isEmpty() && "VvBb".indexOf(name.charAt(0)) >= 0;
+  }
+
+  /**
+   * Versions each migration replaces: those of its {@code -- migrax:replaces} line, and for the
+   * newest baseline migration ({@code B5__all.sql}) every V or B migration up to its version,
+   * from the folder and from the history. A new database then runs only that file and the ones
+   * after it; a database that ran the older files records it without running it, even when
+   * those files were deleted since.
+   *
+   * @param recorded versions in the history, empty for a new database
+   */
+  static Map<String, List<String>> replacements(List<Migration> migrations,
+                                                Set<String> recorded) {
+    Map<String, List<String>> result = new HashMap<>();
+    for (Migration migration : migrations) {
+      List<String> explicit = migration.kind() == Migration.Kind.VERSIONED
+          ? migration.replaces() : List.of();
+      if (!explicit.isEmpty()) {
+        result.put(migration.version(), explicit);
+      }
+    }
+    Migration newest = newestBaseline(migrations);
+    if (newest != null && !result.containsKey(newest.version())) {
+      Set<String> covered = new java.util.TreeSet<>(MigrationRunner::compareMigrationFilenames);
+      migrations.stream()
+          .filter(m -> m != newest && m.kind() == Migration.Kind.VERSIONED)
+          .map(Migration::version)
+          .filter(version -> coveredBy(newest, version))
+          .forEach(covered::add);
+      recorded.stream()
+          .filter(version -> !version.equals(newest.version()) && coveredBy(newest, version))
+          .forEach(covered::add);
+      if (!covered.isEmpty()) {
+        result.put(newest.version(), List.copyOf(covered));
+      }
+    }
+    return result;
+  }
+
+  /**
+   * Versions that a squashed or baseline migration in {@code migrations} replaces, so they don't
+   * count as files sharing a number.
+   *
+   * @since 0.20.0
+   */
+  public static Set<String> replacedVersions(List<Migration> migrations) {
+    Set<String> replaced = new HashSet<>();
+    replacements(migrations, Set.of()).values().forEach(replaced::addAll);
+    return replaced;
+  }
+
+  /** The baseline migration with the highest version, or null. */
+  private static Migration newestBaseline(List<Migration> migrations) {
+    Migration newest = null;
+    for (Migration migration : migrations) {
+      if (migration.kind() == Migration.Kind.VERSIONED
+          && BASELINE_NAME.matcher(migration.version()).matches()
+          && (newest == null
+              || compareMigrationFilenames(migration.version(), newest.version()) > 0)) {
+        newest = migration;
+      }
+    }
+    return newest;
+  }
+
+  /** Whether {@code version} is a V or B migration at or below the baseline's version. */
+  private static boolean coveredBy(Migration baseline, String version) {
+    return PREFIXED_VERSION.matcher(version).matches()
+        && compareVersions(versionParts(version), versionParts(baseline.version())) <= 0;
+  }
+
+  /**
+   * Whether a recorded migration whose file is gone is covered by the newest baseline
+   * migration: the files a baseline migration replaces may be deleted.
+   */
+  private static boolean replacedByBaseline(List<Migration> migrations, String version) {
+    Migration newest = newestBaseline(migrations);
+    return newest != null && coveredBy(newest, version);
   }
 
   // ------------------------------------------------------------------ migrate
@@ -503,11 +603,13 @@ public final class MigrationRunner {
     // Squashed migrations: a database that applied none of the replaced migrations runs the
     // squashed file; one that applied some keeps applying the originals. Either way all of
     // them end up recorded.
+    Map<String, List<String>> replacements = replacements(versioned, history.keySet());
     Map<String, Migration> squashOf = new HashMap<>();
     Map<String, Migration> byVersion = new HashMap<>();
     for (Migration migration : versioned) {
       byVersion.put(migration.version(), migration);
-      migration.replaces().forEach(replaced -> squashOf.put(replaced, migration));
+      replacements.getOrDefault(migration.version(), List.of())
+          .forEach(replaced -> squashOf.put(replaced, migration));
     }
     Set<String> done = new HashSet<>(history.keySet());
     for (Migration migration : versioned) {
@@ -518,14 +620,18 @@ public final class MigrationRunner {
       if (options.beyondTarget(migration) || !appliesHere(migration)) {
         continue;
       }
-      Migration squash = migration.replaces().isEmpty() ? squashOf.get(migration.version())
-          : migration;
+      Migration squash = replacements.containsKey(migration.version()) ? migration
+          : squashOf.get(migration.version());
+      if (squash != null && squash != migration && options.beyondTarget(squash)) {
+        // The squashed or baseline file is past the target: the originals up to it run.
+        squash = null;
+      }
       if (squash == null) {
         plan.add(new Apply(migration, false));
         done.add(migration.version());
         continue;
       }
-      List<String> replaces = squash.replaces();
+      List<String> replaces = replacements.get(squash.version());
       boolean noneApplied = replaces.stream().noneMatch(done::contains);
       if (done.contains(squash.version())) {
         // The squash already ran here; the original file only needs recording.
@@ -546,7 +652,7 @@ public final class MigrationRunner {
       }
     }
     for (Migration migration : versioned) {
-      List<String> replaces = migration.replaces();
+      List<String> replaces = replacements.getOrDefault(migration.version(), List.of());
       if (!replaces.isEmpty() && !done.contains(migration.version())
           && !options.beyondTarget(migration) && appliesHere(migration)) {
         if (!done.containsAll(replaces)) {
@@ -900,10 +1006,11 @@ public final class MigrationRunner {
         .filter(m -> m.kind() == Migration.Kind.VERSIONED).sorted(ORDER).toList());
     migrations.stream().filter(m -> m.kind() == Migration.Kind.REPEATABLE)
         .sorted(Comparator.comparing(Migration::version)).forEach(ordered::add);
+    Map<String, List<String>> replacements = replacements(migrations, history.keySet());
     for (Migration migration : ordered) {
       String version = migration.version();
       seen.add(version);
-      seen.addAll(migration.replaces());
+      seen.addAll(replacements.getOrDefault(version, List.of()));
       AppliedMigration applied = history.get(version);
       String[] failure = failures.get(version);
       if (failure != null) {
@@ -913,7 +1020,7 @@ public final class MigrationRunner {
         rows.add(new MigrationStatus(version, State.SKIPPED,
             "only for " + String.join(", ", environments(migration))));
       } else if (applied == null) {
-        List<String> replaces = migration.replaces();
+        List<String> replaces = replacements.getOrDefault(version, List.of());
         boolean replaced = !replaces.isEmpty() && history.keySet().containsAll(replaces);
         List<String> required = Precondition.of(migration).stream()
             .map(precondition -> "requires " + precondition.describe()
@@ -936,7 +1043,8 @@ public final class MigrationRunner {
     recorded.addAll(history.keySet());
     recorded.addAll(failures.keySet());
     for (String version : recorded) {
-      if (!seen.contains(version) && !version.startsWith("R__")) {
+      if (!seen.contains(version) && !version.startsWith("R__")
+          && !replacedByBaseline(migrations, version)) {
         rows.add(new MigrationStatus(version, State.MISSING,
             "recorded in the database but the file is missing"));
       }
@@ -1086,7 +1194,8 @@ public final class MigrationRunner {
     List<String> missing = new ArrayList<>();
     for (String version : recorded) {
       // A deleted repeatable migration simply stops being re-applied.
-      if (!available.contains(version) && !version.startsWith("R__")) {
+      if (!available.contains(version) && !version.startsWith("R__")
+          && !replacedByBaseline(migrations, version)) {
         missing.add(version);
       }
     }
