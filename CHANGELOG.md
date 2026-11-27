@@ -11,6 +11,15 @@ All notable changes to Migrax are listed here. The format follows
   Neon's pooler can lose the lock Migrax holds while it migrates.
 
 ### Fixed
+- In a module of a multi-module Gradle or Maven build, Migrax runs the build with the wrapper
+  at the build's root (`gradlew` next to `settings.gradle`). Before, it reported "Could not
+  find gradle" unless Gradle was on the PATH. Found on Apache Fineract.
+- `import liquibase` keeps a single-column unique key as a named index in the baseline when
+  writing it as the column's unique constraint would give it another key's name
+  (`uk_<table>_<column>`). Before, rebuilding Apache Fineract's database from the baseline
+  failed with "Duplicate key name".
+- On MariaDB, the driver no longer logs `Table 'databasechangelog' doesn't exist` during
+  `import liquibase`.
 - Entities are read through EclipseLink 5's own mapping. Before, EclipseLink 5.0 failed with a
   missing method and Migrax fell back to scanning annotations.
 - The annotation scanner takes a collection's `targetEntity` over its element type, so

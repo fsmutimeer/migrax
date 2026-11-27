@@ -142,6 +142,37 @@ class ProjectBuildTest {
   }
 
   @Test
+  void findsTheWrapperAtTheRootOfAMultiModuleBuild() throws IOException {
+    // Found on Apache Fineract: gradlew next to settings.gradle, Migrax run in a module.
+    Path build = project.resolve("build-root");
+    Path module = build.resolve("app/server");
+    Files.createDirectories(module);
+    Files.writeString(build.resolve("settings.gradle"), "include 'app:server'\n");
+    // app/ has no build file of its own, a common layout.
+    Files.writeString(module.resolve("build.gradle"), "");
+    Files.writeString(build.resolve("gradlew"), "");
+    assertEquals(build.resolve("gradlew").toAbsolutePath().normalize(),
+        ProjectBuild.wrapperScript(module, "gradlew"));
+    // The module's own wrapper wins.
+    Files.writeString(module.resolve("gradlew"), "");
+    assertEquals(module.resolve("gradlew").toAbsolutePath().normalize(),
+        ProjectBuild.wrapperScript(module, "gradlew"));
+  }
+
+  @Test
+  void doesNotTakeAWrapperFromOutsideTheBuild() throws IOException {
+    Path outside = project.resolve("workspace");
+    Path standalone = outside.resolve("tool");
+    Files.createDirectories(standalone);
+    Files.writeString(outside.resolve("gradlew"), "");
+    Files.writeString(standalone.resolve("build.gradle"), "");
+    assertNull(ProjectBuild.wrapperScript(standalone, "gradlew"));
+    // Nor another tool's build: a gradlew next to a pom.xml only.
+    Files.writeString(outside.resolve("pom.xml"), "<project/>");
+    assertNull(ProjectBuild.wrapperScript(standalone, "gradlew"));
+  }
+
+  @Test
   void compilesEditedJavaFilesWithoutMaven() throws Exception {
     long time = System.currentTimeMillis() - 60_000;
     Path item = source("Item", "package demo; public class Item { public static class Old {} }",

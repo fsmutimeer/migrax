@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -72,6 +73,44 @@ class DatabaseSchemaReaderTest {
         assertTrue(reading.foreignKeys().stream()
             .allMatch(k -> k.onDelete() == null && k.onUpdate() == null), reading.toString());
       }
+    }
+  }
+
+  @Test
+  void aUniqueKeyStaysAnIndexWhereItsColumnsConstraintNameIsTaken() throws Exception {
+    // Found on Apache Fineract (MariaDB): a unique key named external_id next to one named
+    // uk_m_group_external_id on (external_id, level_id). Folded into the column's unique flag,
+    // the first was written back as uk_m_group_external_id and the rebuild failed.
+    try (var connection = DriverManager.getConnection("jdbc:h2:mem:unique_names");
+         var statement = connection.createStatement()) {
+      statement.execute("CREATE TABLE M_GROUP (ID INT PRIMARY KEY, EXTERNAL_ID VARCHAR(100), "
+          + "LEVEL_ID INT, CODE VARCHAR(10), REF VARCHAR(10))");
+      statement.execute("CREATE UNIQUE INDEX EXTERNAL_ID ON M_GROUP (EXTERNAL_ID)");
+      statement.execute("CREATE UNIQUE INDEX UK_M_GROUP_EXTERNAL_ID ON M_GROUP "
+          + "(EXTERNAL_ID, LEVEL_ID)");
+      statement.execute("ALTER TABLE M_GROUP ADD CONSTRAINT UK_M_GROUP_CODE UNIQUE (CODE)");
+      statement.execute("ALTER TABLE M_GROUP ADD CONSTRAINT REF_KEY UNIQUE (REF)");
+      statement.execute("CREATE TABLE M_MEMBER (ID INT PRIMARY KEY, GROUP_REF VARCHAR(10), "
+          + "CONSTRAINT FK_MEMBER_GROUP FOREIGN KEY (GROUP_REF) REFERENCES M_GROUP (REF))");
+      SchemaModel asIs = DatabaseSchemaReader.readAsIs(connection, null);
+      SchemaModel.Table group = asIs.table("m_group");
+      assertTrue(group.indexes().stream().anyMatch(index -> index.name().equalsIgnoreCase(
+          "external_id") && index.unique()), group.toString());
+      assertFalse(group.column("external_id").unique(), group.toString());
+      // Without a clash, single-column keys are read as the column's flag, as before.
+      assertTrue(group.column("code").unique(), group.toString());
+      assertTrue(group.column("ref").unique(), group.toString());
+      // Written back, the schema builds without a name clash.
+      var dialect = Dialects.byName("h2");
+      try (var rebuilt = DriverManager.getConnection("jdbc:h2:mem:unique_names_rebuilt");
+           var write = rebuilt.createStatement()) {
+        for (var operation : new DiffEngine().diff(SchemaModel.empty(), asIs)) {
+          write.execute(dialect.render(operation));
+        }
+      }
+      // Snapshots keep the reading they had: the single-column key is the column's flag.
+      assertTrue(DatabaseSchemaReader.read(connection).table("m_group").column("external_id")
+          .unique());
     }
   }
 

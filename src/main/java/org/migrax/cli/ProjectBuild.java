@@ -269,10 +269,10 @@ final class ProjectBuild {
   /** Prefers the project's wrapper script, then the tool on PATH. */
   private String executable(String wrapper, String tool) throws IOException {
     boolean windows = isWindows();
-    Path wrapperScript = root.resolve(windows ? wrapper + (wrapper.equals("mvnw") ? ".cmd" : ".bat")
-        : wrapper);
-    if (Files.isRegularFile(wrapperScript)) {
-      return wrapperScript.toAbsolutePath().toString();
+    Path wrapperScript = wrapperScript(root,
+        windows ? wrapper + (wrapper.equals("mvnw") ? ".cmd" : ".bat") : wrapper);
+    if (wrapperScript != null) {
+      return wrapperScript.toString();
     }
     List<String> names = windows ? List.of(tool + ".cmd", tool + ".bat", tool + ".exe")
         : List.of(tool);
@@ -301,6 +301,26 @@ final class ProjectBuild {
     }
     throw new IOException("Could not find " + tool + " or a ./" + wrapper + " wrapper. Install "
         + tool + ", add it to PATH, or pass --no-build with --classpath / MIGRAX_CLASSPATH.");
+  }
+
+  /**
+   * The wrapper script in the project folder, or in the nearest folder above it that holds the
+   * wrapper next to a build file of the same tool: a module's build runs with the wrapper at
+   * the build's root ({@code gradlew} next to {@code settings.gradle}, {@code mvnw} next to the
+   * parent {@code pom.xml}). Folders in between need no build file of their own.
+   */
+  static Path wrapperScript(Path project, String name) {
+    List<String> buildFiles = name.startsWith("mvnw") ? MAVEN_BUILD_FILES : GRADLE_BUILD_FILES;
+    Path start = project.toAbsolutePath().normalize();
+    for (Path folder = start; folder != null; folder = folder.getParent()) {
+      Path script = folder.resolve(name);
+      Path here = folder;
+      if (Files.isRegularFile(script) && (folder.equals(start)
+          || buildFiles.stream().anyMatch(file -> Files.isRegularFile(here.resolve(file))))) {
+        return script;
+      }
+    }
+    return null;
   }
 
   private void run(List<String> command, String toolName) throws IOException {

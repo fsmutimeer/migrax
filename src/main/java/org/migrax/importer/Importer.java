@@ -186,7 +186,12 @@ public final class Importer {
   }
 
   private static int count(Connection connection, String table) {
-    for (String name : List.of(table, table.toUpperCase(Locale.ROOT), "\"" + table + "\"")) {
+    // The name the database lists: a failed query for another spelling made the MariaDB
+    // driver log a warning of its own (table names are case-sensitive there).
+    String listed = listedName(connection, table);
+    List<String> spellings = listed != null ? List.of(listed, "\"" + listed + "\"")
+        : List.of(table, table.toUpperCase(Locale.ROOT), "\"" + table + "\"");
+    for (String name : spellings) {
       try (Statement statement = connection.createStatement();
            ResultSet result = statement.executeQuery("SELECT COUNT(*) FROM " + name)) {
         return result.next() ? result.getInt(1) : 0;
@@ -195,6 +200,27 @@ public final class Importer {
       }
     }
     return -1;
+  }
+
+  /** The table's name as the database lists it in the connection's schema, or null. */
+  private static String listedName(Connection connection, String table) {
+    try (ResultSet tables = connection.getMetaData().getTables(connection.getCatalog(),
+        connection.getSchema(), null, new String[] {"TABLE"})) {
+      String found = null;
+      while (tables.next()) {
+        String name = tables.getString("TABLE_NAME");
+        if (table.equals(name)) {
+          return name;
+        }
+        if (found == null && table.equalsIgnoreCase(name)) {
+          found = name;
+        }
+      }
+      return found;
+    } catch (SQLException | AbstractMethodError e) {
+      // Fall back to trying the usual spellings.
+    }
+    return null;
   }
 
   /** Compares Flyway versions such as 1.10 and 1.2 numerically, part by part. */

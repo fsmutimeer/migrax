@@ -215,7 +215,7 @@ public final class EclipseLinkSchemaReader {
     List<SchemaModel.Index> indexes = new ArrayList<>();
     for (UniqueKeyConstraint unique : definition.getUniqueKeys()) {
       indexes.add(new SchemaModel.Index(identifier(unique.getName()),
-          identifiers(unique.getSourceFields()), true));
+          identifiers(sourceFields(unique)), true));
     }
     for (IndexDefinition index : definition.getIndexes()) {
       indexes.add(new SchemaModel.Index(identifier(index.getName()),
@@ -377,6 +377,19 @@ public final class EclipseLinkSchemaReader {
       return bare.substring(1, bare.length() - 1);
     }
     return bare.toLowerCase(Locale.ROOT);
+  }
+
+  /**
+   * A unique key's columns. EclipseLink 4 and older return them as a Vector, EclipseLink 5 as a
+   * List: called by reflection so either links.
+   */
+  private static Collection<?> sourceFields(UniqueKeyConstraint unique) {
+    try {
+      return (Collection<?>) unique.getClass().getMethod("getSourceFields").invoke(unique);
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("Migrax can't read the unique keys of this EclipseLink "
+          + "version.", e);
+    }
   }
 
   private static List<String> identifiers(Collection<?> names) {

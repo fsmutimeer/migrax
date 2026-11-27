@@ -107,7 +107,7 @@ public final class DatabaseSchemaReader {
     List<SchemaModel.Table> normalized = new ArrayList<>();
     for (SchemaModel.Table table : tables) {
       SchemaModel.Table folded = foldUniqueIndexes(upperCase ? lowerCaseNames(table) : table,
-          keptIndexes);
+          keptIndexes, asIs);
       normalized.add(keepCapitals ? withNames(folded, DatabaseSchemaReader::exactIfCapitals)
           : folded);
     }
@@ -165,17 +165,31 @@ public final class DatabaseSchemaReader {
   }
 
   /**
+   * Whether the unique constraint written for this index's column would have another index's
+   * name: written back folded, it would clash. Found on Apache Fineract (MariaDB), with a key
+   * named external_id next to uk_m_group_external_id on (external_id, level_id).
+   */
+  private static boolean namesAnotherIndex(SchemaModel.Table table, SchemaModel.Index index) {
+    String generated = SchemaModel.uniqueConstraintName(table.name(), index.columns().get(0));
+    return table.indexes().stream()
+        .anyMatch(other -> other != index && other.name().equalsIgnoreCase(generated));
+  }
+
+  /**
    * A single-column unique index or constraint is how a unique column looks in the database.
    * Recording it as the column's unique flag makes the baseline match the entity model. The
-   * indexes in {@code kept} (table and index name, read as they are) stay indexes.
+   * indexes in {@code kept} (table and index name, read as they are) stay indexes. Read as it
+   * is, so are those whose column's unique constraint would get another index's name.
    */
-  private static SchemaModel.Table foldUniqueIndexes(SchemaModel.Table table, Set<String> kept) {
+  private static SchemaModel.Table foldUniqueIndexes(SchemaModel.Table table, Set<String> kept,
+                                                     boolean asIs) {
     List<SchemaModel.Index> remaining = new ArrayList<>();
     java.util.Set<String> uniqueColumns = new java.util.HashSet<>();
     for (SchemaModel.Index index : table.indexes()) {
       if (index.unique() && index.where() == null && index.columns().size() == 1
           && index.details().equals(SchemaModel.IndexDetails.NONE)
           && !kept.contains(table.name() + "." + index.name())
+          && !(asIs && namesAnotherIndex(table, index))
           && table.column(index.columns().get(0)) != null) {
         uniqueColumns.add(index.columns().get(0));
       } else {
