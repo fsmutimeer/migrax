@@ -4,7 +4,8 @@ import jakarta.persistence.*;
 import java.math.BigDecimal;
 
 @Entity
-@Table(name = "order_lines")
+@Table(name = "order_lines", uniqueConstraints = @UniqueConstraint(
+    name = "uk_order_line_quantity", columnNames = {"order_id", "quantity"}))
 public class OrderLine {
     @Id
     @GeneratedValue(strategy = GenerationType.SEQUENCE, generator = "line_seq")
