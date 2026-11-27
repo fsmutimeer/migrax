@@ -9,7 +9,7 @@
 MIGRAX="${MIGRAX:-migrax}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 WORK="${WORK:-$HERE/work}"
-VERSIONS="${*:-2.7.15 3.0.4 4.0.4}"
+VERSIONS="${*:-2.7.15 3.0.4 4.0.4 5.0.2}"
 failed=0
 
 for v in $VERSIONS; do
@@ -19,7 +19,9 @@ for v in $VERSIONS; do
   sed -i "s/ECLIPSELINK_VERSION/$v/" pom.xml
   if [[ $v == 2.* ]]; then
     sed -i 's/jakarta\.persistence/javax.persistence/g' src/main/java/com/matrix/*.java
-    sed -i 's#xmlns="https://jakarta.ee/xml/ns/persistence" version="3.0"#xmlns="http://xmlns.jcp.org/xml/ns/persistence" version="2.2"#' \
+    # The fixture names its schema, which EclipseLink 5 checks: 2.x gets the JPA 2.2 one.
+    sed -i -e 's#persistence/persistence_3_0.xsd" version="3.0"#persistence/persistence_2_2.xsd" version="2.2"#' \
+      -e 's#https://jakarta.ee/xml/ns/persistence#http://xmlns.jcp.org/xml/ns/persistence#g' \
       src/main/resources/META-INF/persistence.xml
   fi
   # EclipseLink 3.0 doesn't bring the persistence API along; its applications add it.

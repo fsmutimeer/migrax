@@ -274,14 +274,14 @@ public final class JpaExtractor {
    */
   public static List<Class<?>> scanEntities(ClassLoader loader, String basePackage)
       throws Exception {
-    return org.migrax.util.ClassScanner.scan(loader, basePackage,
+    return org.migrax.util.ClassScanner.scanMapped(loader, basePackage,
         c -> hasAnnotation(c, "Entity"));
   }
 
   /** Classes under a package with an annotation of the given simple name, e.g. Converter. */
   public static List<Class<?>> scanAnnotated(ClassLoader loader, String basePackage,
                                              String annotation) throws Exception {
-    return org.migrax.util.ClassScanner.scan(loader, basePackage,
+    return org.migrax.util.ClassScanner.scanMapped(loader, basePackage,
         c -> hasAnnotation(c, annotation));
   }
 
@@ -580,11 +580,6 @@ public final class JpaExtractor {
         addToOne(f, fks, cols, indexes, ctx);
       } else if ("OneToMany".equals(simple) && ann(f, "JoinColumn") != null) {
         Class<?> target = collectionTarget(f);
-        if (target == null
-            && rel.get("targetEntity") instanceof Class<?> explicit
-            && explicit != void.class) {
-          target = explicit;
-        }
         if (target == null) {
           throw new IllegalArgumentException(
               "Could not resolve @OneToMany target type for field '" + f.getName() + "'.");
@@ -686,8 +681,10 @@ public final class JpaExtractor {
         if (mapped != null && !mapped.isBlank() && !"null".equals(mapped)) continue;
         AnnotationView jt = ann(f, "JoinTable");
         Class<?> target = collectionTarget(f);
-        if (target == null) target = (Class<?>) rel.get("targetEntity");
-        if (target == null) continue;
+        if (target == null) {
+          throw new IllegalArgumentException(
+              "Could not resolve @" + rn + " target type for field '" + f.getName() + "'.");
+        }
         requireSingleColumnId(owner);
         requireSingleColumnId(target);
         String ownerTable = ctx.tableNames().computeIfAbsent(owner, this::entityTableName);
@@ -1257,6 +1254,13 @@ public final class JpaExtractor {
   }
 
   private Class<?> collectionTarget(Field f) {
+    // An explicit targetEntity wins over the element type, which may be an interface:
+    // Set<Tag> tags with @ManyToMany(targetEntity = JpaTag.class).
+    AnnotationView rel = relationship(f);
+    if (rel != null && rel.get("targetEntity") instanceof Class<?> explicit
+        && explicit != void.class) {
+      return explicit;
+    }
     java.lang.reflect.Type t = f.getGenericType();
     if (t instanceof ParameterizedType p) {
       for (Type a : p.getActualTypeArguments()) {
