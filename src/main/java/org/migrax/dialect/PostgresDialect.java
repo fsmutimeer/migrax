@@ -96,7 +96,8 @@ public class PostgresDialect extends AbstractDialect {
 
   /**
    * Hibernate 5's unversioned PostgreSQLDialect describes very old servers; its resolver picks
-   * PostgreSQL10Dialect for current ones.
+   * PostgreSQL10Dialect for current ones. Hibernate 5.0 to 5.3 don't have that class yet, so the
+   * newest one they have is used there.
    */
   @Override
   public List<String> hibernateDialects(int hibernateMajor) {
@@ -104,8 +105,11 @@ public class PostgresDialect extends AbstractDialect {
       return List.of("org.hibernate.dialect.PostgreSQL9Dialect",
           "org.hibernate.dialect.PostgreSQL82Dialect", "org.hibernate.dialect.PostgreSQLDialect");
     }
-    return List.of(hibernateMajor == 5 ? "org.hibernate.dialect.PostgreSQL10Dialect"
-        : "org.hibernate.dialect.PostgreSQLDialect");
+    if (hibernateMajor == 5) {
+      return List.of("org.hibernate.dialect.PostgreSQL10Dialect",
+          "org.hibernate.dialect.PostgreSQL95Dialect", "org.hibernate.dialect.PostgreSQL94Dialect");
+    }
+    return List.of("org.hibernate.dialect.PostgreSQLDialect");
   }
 
   @Override

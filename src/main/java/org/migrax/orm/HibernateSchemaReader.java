@@ -786,7 +786,7 @@ public final class HibernateSchemaReader {
   }
 
   /** The first of the class names that loads, else the last one. */
-  private static String firstLoadable(ClassLoader loader, List<String> names) {
+  static String firstLoadable(ClassLoader loader, List<String> names) {
     for (String name : names.subList(0, names.size() - 1)) {
       if (loads(loader, name)) {
         return name;
