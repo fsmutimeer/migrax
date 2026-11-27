@@ -138,6 +138,87 @@ class RunnerFeaturesTest {
   private static final Migration SQUASH = sql("0002_squashed_0001_0002.sql",
       "-- migrax:replaces 0001_a.sql,0002_b.sql\nCREATE TABLE a (id INT);\nCREATE TABLE b (id INT);");
 
+  private static final Migration V1 = sql("V1__a.sql", "CREATE TABLE a (id INT);");
+  private static final Migration V2 = sql("V2__b.sql", "CREATE TABLE b (id INT);");
+  private static final Migration B2 = sql("B2__all.sql",
+      "CREATE TABLE a (id INT);\nCREATE TABLE b (id INT);");
+  private static final Migration V3 = sql("V3__c.sql", "CREATE TABLE c (id INT);");
+
+  @Test
+  void baselineMigrationsOrderByVersion() {
+    assertTrue(MigrationRunner.compareMigrationFilenames("B1_20_0__all.sql",
+        "V1_20_1__more.sql") < 0);
+    assertTrue(MigrationRunner.compareMigrationFilenames("B10__all.sql", "V9__more.sql") > 0);
+    assertTrue(MigrationRunner.compareMigrationFilenames("B2__all.sql", "V2__b.sql") < 0);
+  }
+
+  @Test
+  void aBaselineMigrationRunsInsteadOfTheOlderFilesOnAFreshDatabase() throws Exception {
+    try (Connection connection = database()) {
+      assertEquals(2, migrate(connection, List.of(V1, V2, B2, V3)));
+      assertEquals(List.of("B2__all.sql", "V1__a.sql", "V2__b.sql", "V3__c.sql"),
+          history(connection).stream().sorted().toList());
+      assertEquals(0, count(connection, "SELECT COUNT(*) FROM c"));
+      // The older files are deleted later: nothing is missing.
+      assertEquals(0, migrate(connection, List.of(B2, V3)));
+    }
+  }
+
+  @Test
+  void aBaselineMigrationIsOnlyRecordedWhereTheOlderFilesRan() throws Exception {
+    try (Connection connection = database()) {
+      migrate(connection, List.of(V1, V2));
+      assertEquals(1, migrate(connection, List.of(V1, V2, B2, V3)));
+      assertTrue(history(connection).contains("B2__all.sql"));
+      // Once the older files are deleted, their history rows are not missing files.
+      assertEquals(0, migrate(connection, List.of(B2, V3)));
+      assertTrue(new MigrationRunner().statusOf(connection, List.of(B2, V3)).stream()
+          .noneMatch(s -> s.state() == MigrationRunner.State.MISSING));
+    }
+  }
+
+  @Test
+  void onlyTheNewestBaselineMigrationRuns() throws Exception {
+    Migration b3 = sql("B3__all.sql",
+        "CREATE TABLE a (id INT);\nCREATE TABLE b (id INT);\nCREATE TABLE c (id INT);");
+    try (Connection connection = database()) {
+      assertEquals(1, migrate(connection, List.of(V1, V2, B2, V3, b3)));
+      assertEquals(5, history(connection).size());
+    }
+  }
+
+  @Test
+  void aBaselineMigrationAddedAfterTheOlderFilesWereDeletedIsOnlyRecorded() throws Exception {
+    try (Connection connection = database()) {
+      migrate(connection, List.of(V1, V2));
+      assertEquals(1, migrate(connection, List.of(B2, V3)));
+      assertTrue(history(connection).contains("B2__all.sql"));
+      assertEquals(0, count(connection, "SELECT COUNT(*) FROM c"));
+    }
+  }
+
+  @Test
+  void aTargetBeforeTheBaselineMigrationRunsTheOlderFiles() throws Exception {
+    try (Connection connection = database()) {
+      new MigrationRunner().migrateAll(connection, List.of(V1, V2, B2, V3),
+          new MigrationRunner.Options(false, Map.of(), "V1__a.sql"));
+      assertEquals(List.of("V1__a.sql"), history(connection));
+      assertThrows(SQLException.class, () -> count(connection, "SELECT COUNT(*) FROM b"));
+    }
+  }
+
+  @Test
+  void aBaselineMigrationAndASquashTogether() throws Exception {
+    Migration squash = sql("V5__squashed.sql",
+        "-- migrax:replaces V4__d.sql\nCREATE TABLE d (id INT);");
+    Migration v4 = sql("V4__d.sql", "CREATE TABLE d (id INT);");
+    try (Connection connection = database()) {
+      assertEquals(3, migrate(connection, List.of(V1, V2, B2, V3, v4, squash)));
+      assertEquals(0, count(connection, "SELECT COUNT(*) FROM d"));
+      assertEquals(6, history(connection).size());
+    }
+  }
+
   @Test
   void squashRunsOnFreshDatabasesAndRecordsTheOriginals() throws Exception {
     try (Connection connection = database()) {

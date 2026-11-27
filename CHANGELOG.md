@@ -11,6 +11,12 @@ All notable changes to Migrax are listed here. The format follows
   Neon's pooler can lose the lock Migrax holds while it migrates.
 
 ### Fixed
+- `import flyway` records a Flyway baseline migration (`B1_20_0__all.sql`) that Flyway ran.
+  Before, it stayed pending, and the `migrate` that import suggests would have run it again on
+  the live database. `migrate` understands `B<version>__name.sql` files: a new database runs
+  the newest one and the files after it, and records the older files up to its version without
+  running them; a database that ran those files only records it, also when they were deleted
+  since. Found on Eclipse hawkBit 1.2.1.
 - `verify` passes on a database adopted with `import` whose column types differ from the
   entities in ways it already had. Hibernate's schema validation knows nothing of the
   differences recorded at the adoption and stops at the first one, so after it reports a wrong

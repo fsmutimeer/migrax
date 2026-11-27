@@ -33,6 +33,11 @@ What it does:
 - Java migrations Flyway ran are recorded by their class name.
 - A Flyway baseline (`baselineVersion`) is respected: files up to that version are recorded as
   applied too.
+- Baseline migrations (`B5__all.sql`) keep working. A database Flyway created from one has it
+  recorded as applied. On a new database, `migrax migrate` runs the newest baseline migration
+  and the files after it, and records the older files without running them. On a database that
+  ran the older files, the baseline migration is only recorded. You can delete the files it
+  replaces.
 - Failed Flyway migrations are not recorded; `migrax migrate` runs them like new files.
 - A file Flyway applied that is no longer in the folder is skipped, with a note.
 
