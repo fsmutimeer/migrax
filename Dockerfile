@@ -9,12 +9,12 @@
 # updates the digests.
 
 # The drivers are plain jars: download them once, on the build machine's own platform.
-FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-21@sha256:99e61abcff91a9b1333463bd8451fb18495d6eba9250ac66a338b518f8278320 AS drivers
+FROM --platform=$BUILDPLATFORM maven:3.9-eclipse-temurin-26@sha256:b2c1ad85954592f9928e84327c65201f308ad9b5d8ed7d5b823717c97bf23fbb AS drivers
 COPY docker/drivers/pom.xml /build/pom.xml
 RUN mvn -q -B -f /build/pom.xml dependency:copy-dependencies \
       -DoutputDirectory=/build/drivers -DincludeScope=runtime
 
-FROM eclipse-temurin:21-jre@sha256:ca73b4d3961703d6d7830a4361f49ef0478f8f28b39defc07bb72f4cc7f834f6 AS base
+FROM eclipse-temurin:21-jre@sha256:d77e090ae1f6970c047b443c6f0a6c1358b0426d44432bb5a7753408cd43de0d AS base
 
 # Java 21.0.13 in the base image has CVE-2026-114938 on x86-64 (fixed in 21.0.13.1) and the
 # base image is not rebuilt yet, so amd64 gets the fixed JRE from Adoptium, pinned by checksum.
