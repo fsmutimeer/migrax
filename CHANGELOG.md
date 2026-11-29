@@ -12,8 +12,10 @@ All notable changes to Migrax are listed here. The format follows
 
 ### Fixed
 - In a module of a multi-module Gradle or Maven build, Migrax runs the build with the wrapper
-  at the build's root (`gradlew` next to `settings.gradle`). Before, it reported "Could not
-  find gradle" unless Gradle was on the PATH. Found on Apache Fineract.
+  at the build's root (`gradlew` next to `settings.gradle`, `mvnw` next to a `pom.xml` that
+  lists the module). Before, it reported "Could not find gradle" unless Gradle was on the PATH.
+  The search stops at the folder holding `.git` and never reaches the home folder. Found on
+  Apache Fineract.
 - `import liquibase` keeps a single-column unique key as a named index in the baseline when
   writing it as the column's unique constraint would give it another key's name
   (`uk_<table>_<column>`). Before, rebuilding Apache Fineract's database from the baseline
@@ -34,8 +36,9 @@ All notable changes to Migrax are listed here. The format follows
   Before, it stayed pending, and the `migrate` that import suggests would have run it again on
   the live database. `migrate` understands `B<version>__name.sql` files: a new database runs
   the newest one and the files after it, and records the older files up to its version without
-  running them; a database that ran those files only records it, also when they were deleted
-  since. Found on Eclipse hawkBit 1.2.1.
+  running them; a database that ran those files up to its version only records it, also when
+  they were deleted since. When a database's history stops below its version and the files
+  after it are gone, `migrate` stops and asks to restore them. Found on Eclipse hawkBit 1.2.1.
 - `verify` passes on a database adopted with `import` whose column types differ from the
   entities in ways it already had. Hibernate's schema validation knows nothing of the
   differences recorded at the adoption and stops at the first one, so after it reports a wrong

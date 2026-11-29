@@ -36,8 +36,12 @@ What it does:
 - Baseline migrations (`B5__all.sql`) keep working. A database Flyway created from one has it
   recorded as applied. On a new database, `migrax migrate` runs the newest baseline migration
   and the files after it, and records the older files without running them. On a database that
-  ran the older files, the baseline migration is only recorded. You can delete the files it
-  replaces.
+  ran the older files up to the baseline's version, the baseline migration is only recorded. You
+  can delete the files it replaces once every database has run them: if a database's history
+  stops below the baseline's version and the files after it are gone, `migrax migrate` stops
+  and asks you to restore them. Name a baseline migration after the newest file it replaces
+  (`B5__all.sql` after `V5__...`), or list the files it replaces in a line at its top:
+  `-- migrax:replaces V1__init.sql,V2__users.sql`.
 - Failed Flyway migrations are not recorded; `migrax migrate` runs them like new files.
 - A file Flyway applied that is no longer in the folder is skipped, with a note.
 

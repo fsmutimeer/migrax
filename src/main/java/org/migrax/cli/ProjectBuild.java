@@ -34,6 +34,8 @@ final class ProjectBuild {
   private static final List<String> GRADLE_BUILD_FILES = List.of(
       "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
       "gradle.properties", "gradle/libs.versions.toml");
+  private static final java.util.regex.Pattern MODULE =
+      java.util.regex.Pattern.compile("<(module|subproject)>([^<]*)</\\1>");
   private static final List<String> SOURCE_DIRECTORIES = List.of(
       "src/main/java", "src/main/kotlin");
   private static final long TIMEOUT_MINUTES = 15;
@@ -304,23 +306,95 @@ final class ProjectBuild {
   }
 
   /**
-   * The wrapper script in the project folder, or in the nearest folder above it that holds the
-   * wrapper next to a build file of the same tool: a module's build runs with the wrapper at
-   * the build's root ({@code gradlew} next to {@code settings.gradle}, {@code mvnw} next to the
-   * parent {@code pom.xml}). Folders in between need no build file of their own.
+   * The wrapper script in the project folder, or in the nearest folder above it that is the
+   * root of the same build: a module's build runs with the wrapper at the build's root
+   * ({@code gradlew} next to {@code settings.gradle}, {@code mvnw} next to a {@code pom.xml}
+   * that lists the module). The search ends at the folder holding {@code .git} and never goes
+   * past the user's home folder, so a script someone left in a shared parent folder never runs.
    */
   static Path wrapperScript(Path project, String name) {
-    List<String> buildFiles = name.startsWith("mvnw") ? MAVEN_BUILD_FILES : GRADLE_BUILD_FILES;
-    Path start = project.toAbsolutePath().normalize();
+    String home = System.getProperty("user.home");
+    return wrapperScript(project, name, home == null || home.isBlank() ? null : Path.of(home));
+  }
+
+  /**
+   * The wrapper script for the project, searching no further up than the home folder.
+   *
+   * @param home the last folder searched (a wrapper there counts only for a project in it),
+   *     or null to search up to the folder holding {@code .git} or the root
+   */
+  static Path wrapperScript(Path project, String name, Path home) {
+    boolean maven = name.startsWith("mvnw");
+    Path start = realPath(project);
+    Path stop = home == null ? null : realPath(home);
     for (Path folder = start; folder != null; folder = folder.getParent()) {
+      if (!folder.equals(start) && folder.equals(stop)) {
+        return null;
+      }
       Path script = folder.resolve(name);
-      Path here = folder;
       if (Files.isRegularFile(script) && (folder.equals(start)
-          || buildFiles.stream().anyMatch(file -> Files.isRegularFile(here.resolve(file))))) {
+          || (maven ? listsModule(folder, start) : settingsFile(folder)))) {
         return script;
+      }
+      if (folder.equals(stop) || Files.exists(folder.resolve(".git"))) {
+        return null;
       }
     }
     return null;
+  }
+
+  /** The folder with links and short names resolved, so it compares with the home folder. */
+  private static Path realPath(Path folder) {
+    Path absolute = folder.toAbsolutePath().normalize();
+    try {
+      return absolute.toRealPath();
+    } catch (IOException e) {
+      return absolute;
+    }
+  }
+
+  /** Whether the folder holds Gradle's settings file, which makes it the root of a build. */
+  private static boolean settingsFile(Path folder) {
+    return Files.isRegularFile(folder.resolve("settings.gradle"))
+        || Files.isRegularFile(folder.resolve("settings.gradle.kts"));
+  }
+
+  /** Whether the folder's pom.xml lists a module that is the project or a folder above it. */
+  private static boolean listsModule(Path folder, Path project) {
+    Path pom = folder.resolve("pom.xml");
+    String text;
+    try {
+      text = withoutXmlComments(Files.readString(pom));
+    } catch (IOException e) {
+      return false;
+    }
+    java.util.regex.Matcher module = MODULE.matcher(text);
+    while (module.find()) {
+      try {
+        Path listed = folder.resolve(module.group(2).trim()).normalize();
+        if (project.startsWith(listed)) {
+          return true;
+        }
+      } catch (java.nio.file.InvalidPathException e) {
+        // Not a folder name; the other modules may still match.
+      }
+    }
+    return false;
+  }
+
+  /** The XML text without its comments, so a commented-out module doesn't count. */
+  private static String withoutXmlComments(String xml) {
+    StringBuilder result = new StringBuilder(xml.length());
+    int from = 0;
+    for (int start = xml.indexOf("<!--"); start >= 0; start = xml.indexOf("<!--", from)) {
+      result.append(xml, from, start);
+      int end = xml.indexOf("-->", start + 4);
+      if (end < 0) {
+        return result.toString();
+      }
+      from = end + 3;
+    }
+    return result.append(xml, from, xml.length()).toString();
   }
 
   private void run(List<String> command, String toolName) throws IOException {
