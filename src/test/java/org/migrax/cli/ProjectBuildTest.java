@@ -151,11 +151,11 @@ class ProjectBuildTest {
     // app/ has no build file of its own, a common layout.
     Files.writeString(module.resolve("build.gradle"), "");
     Files.writeString(build.resolve("gradlew"), "");
-    assertEquals(build.resolve("gradlew").toAbsolutePath().normalize(),
+    assertEquals(build.resolve("gradlew").toRealPath(),
         ProjectBuild.wrapperScript(module, "gradlew"));
     // The module's own wrapper wins.
     Files.writeString(module.resolve("gradlew"), "");
-    assertEquals(module.resolve("gradlew").toAbsolutePath().normalize(),
+    assertEquals(module.resolve("gradlew").toRealPath(),
         ProjectBuild.wrapperScript(module, "gradlew"));
   }
 
@@ -166,10 +166,55 @@ class ProjectBuildTest {
     Files.createDirectories(standalone);
     Files.writeString(outside.resolve("gradlew"), "");
     Files.writeString(standalone.resolve("build.gradle"), "");
-    assertNull(ProjectBuild.wrapperScript(standalone, "gradlew"));
+    assertNull(ProjectBuild.wrapperScript(standalone, "gradlew", project));
     // Nor another tool's build: a gradlew next to a pom.xml only.
     Files.writeString(outside.resolve("pom.xml"), "<project/>");
-    assertNull(ProjectBuild.wrapperScript(standalone, "gradlew"));
+    assertNull(ProjectBuild.wrapperScript(standalone, "gradlew", project));
+    // A gradle.properties alone doesn't make a folder the root of a build.
+    Files.writeString(outside.resolve("gradle.properties"), "");
+    assertNull(ProjectBuild.wrapperScript(standalone, "gradlew", project));
+  }
+
+  @Test
+  void stopsLookingForAWrapperAtTheRepositoryAndTheHomeFolder() throws IOException {
+    Path shared = project.resolve("shared");
+    Path repository = shared.resolve("repo");
+    Path module = repository.resolve("module");
+    Files.createDirectories(module);
+    Files.writeString(module.resolve("build.gradle"), "");
+    Files.writeString(shared.resolve("settings.gradle"), "");
+    Files.writeString(shared.resolve("gradlew"), "");
+    Path wrapper = shared.resolve("gradlew").toRealPath();
+    assertEquals(wrapper, ProjectBuild.wrapperScript(module, "gradlew", project));
+    // Not at or past the home folder, also when the project is the home folder.
+    assertNull(ProjectBuild.wrapperScript(module, "gradlew", shared));
+    assertNull(ProjectBuild.wrapperScript(repository, "gradlew", repository));
+    // Not past the folder holding .git (a folder, or a file in a worktree).
+    Files.createDirectories(repository.resolve(".git"));
+    assertNull(ProjectBuild.wrapperScript(module, "gradlew", project));
+    Files.delete(repository.resolve(".git"));
+    Files.writeString(repository.resolve(".git"), "gitdir: elsewhere\n");
+    assertNull(ProjectBuild.wrapperScript(module, "gradlew", project));
+    // The wrapper next to .git at the build's root is taken.
+    Files.delete(repository.resolve(".git"));
+    Files.createDirectories(shared.resolve(".git"));
+    assertEquals(wrapper, ProjectBuild.wrapperScript(module, "gradlew", project));
+  }
+
+  @Test
+  void takesMavensWrapperOnlyFromAPomThatListsTheModule() throws IOException {
+    Path build = project.resolve("maven-build");
+    Path module = build.resolve("services/api");
+    Files.createDirectories(module);
+    Files.writeString(module.resolve("pom.xml"), "<project/>");
+    Files.writeString(build.resolve("mvnw"), "");
+    Files.writeString(build.resolve("pom.xml"), "<project><modules><module>web</module>"
+        + "<!-- <module>services</module> --></modules></project>");
+    assertNull(ProjectBuild.wrapperScript(module, "mvnw", project));
+    Files.writeString(build.resolve("pom.xml"), "<project><modules><module>web</module>"
+        + "<module> services </module></modules></project>");
+    assertEquals(build.resolve("mvnw").toRealPath(),
+        ProjectBuild.wrapperScript(module, "mvnw", project));
   }
 
   @Test

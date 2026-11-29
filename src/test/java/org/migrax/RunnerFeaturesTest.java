@@ -198,6 +198,34 @@ class RunnerFeaturesTest {
   }
 
   @Test
+  void aBaselineMigrationIsNotRecordedWhenTheFilesThisDatabaseLacksWereDeleted() throws Exception {
+    Migration b5 = sql("B5__all.sql", "CREATE TABLE a (id INT);\nCREATE TABLE b (id INT);\n"
+        + "CREATE TABLE c (id INT);\nCREATE TABLE d (id INT);\nCREATE TABLE e (id INT);");
+    try (Connection connection = database()) {
+      migrate(connection, List.of(V1, V2));
+      // V3 to V5 were deleted before this database ran them: recording B5 would leave c to e out.
+      IllegalStateException error = assertThrows(IllegalStateException.class,
+          () -> migrate(connection, List.of(b5)));
+      assertTrue(error.getMessage().contains("reaches only 'V2__b.sql'"), error.getMessage());
+      assertEquals(List.of("V1__a.sql", "V2__b.sql"), history(connection));
+      assertTrue(new MigrationRunner().statusOf(connection, List.of(b5)).stream()
+          .anyMatch(s -> s.version().equals("B5__all.sql")
+              && s.detail().contains("reaches only V2__b.sql")));
+      // A newer file after the baseline doesn't count as reaching it, and doesn't run.
+      Migration v6 = sql("V6__f.sql", "CREATE TABLE f (id INT);");
+      assertThrows(IllegalStateException.class,
+          () -> migrate(connection, List.of(V1, V2, b5, v6)));
+      assertEquals(List.of("V1__a.sql", "V2__b.sql"), history(connection));
+      // With the files back, they run and B5 is recorded.
+      Migration v4 = sql("V4__d.sql", "CREATE TABLE d (id INT);");
+      Migration v5 = sql("V5__e.sql", "CREATE TABLE e (id INT);");
+      assertEquals(3, migrate(connection, List.of(V1, V2, V3, v4, b5, v5)));
+      assertTrue(history(connection).contains("B5__all.sql"));
+      assertEquals(0, count(connection, "SELECT COUNT(*) FROM e"));
+    }
+  }
+
+  @Test
   void aTargetBeforeTheBaselineMigrationRunsTheOlderFiles() throws Exception {
     try (Connection connection = database()) {
       new MigrationRunner().migrateAll(connection, List.of(V1, V2, B2, V3),

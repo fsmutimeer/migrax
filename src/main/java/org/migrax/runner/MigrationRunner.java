@@ -256,8 +256,8 @@ public final class MigrationRunner {
    * Versions each migration replaces: those of its {@code -- migrax:replaces} line, and for the
    * newest baseline migration ({@code B5__all.sql}) every V or B migration up to its version,
    * from the folder and from the history. A new database then runs only that file and the ones
-   * after it; a database that ran the older files records it without running it, even when
-   * those files were deleted since.
+   * after it; a database that ran the older files up to its version records it without running
+   * it, even when those files were deleted since.
    *
    * @param recorded versions in the history, empty for a new database
    */
@@ -319,6 +319,37 @@ public final class MigrationRunner {
   private static boolean coveredBy(Migration baseline, String version) {
     return PREFIXED_VERSION.matcher(version).matches()
         && compareVersions(versionParts(version), versionParts(baseline.version())) <= 0;
+  }
+
+  /** Whether the migration is a baseline migration that replaces the older files by version. */
+  private static boolean implicitBaseline(Migration migration) {
+    return migration.replaces().isEmpty() && BASELINE_NAME.matcher(migration.version()).matches();
+  }
+
+  /**
+   * Whether a baseline migration that would be recorded without running is short of its
+   * version: the newest migration it replaces (from the folder and the history) is below it.
+   * The files after that one may have been deleted before this database ran them, and
+   * recording the baseline would leave their changes out.
+   */
+  private static boolean shortOfBaseline(Migration baseline, List<String> replaces) {
+    return implicitBaseline(baseline) && !replaces.isEmpty()
+        && compareVersions(versionParts(newestOf(replaces)), versionParts(baseline.version())) < 0;
+  }
+
+  /** The newest of the given migration names, which must not be empty. */
+  private static String newestOf(List<String> names) {
+    return names.stream().max(MigrationRunner::compareMigrationFilenames).orElseThrow();
+  }
+
+  /** Why a baseline migration short of its version is not recorded, and what to do. */
+  private static String shortOfBaselineMessage(Migration baseline, List<String> replaces) {
+    String newest = newestOf(replaces);
+    return "Baseline migration '" + baseline.version() + "' holds the schema up to its version,"
+        + " but this database reaches only '" + newest + "'. If migration files after it were"
+        + " deleted, restore them so they run here. If '" + newest + "' is the newest file the"
+        + " baseline replaces, name the baseline after that file's version or add a"
+        + " '-- migrax:replaces' line listing the files it replaces.";
   }
 
   /**
@@ -661,6 +692,9 @@ public final class MigrationRunner {
               + "' replaces migrations that are only partly applied here and the files "
               + missing + " are gone. Restore them until every environment has applied "
               + "the squashed range.");
+        }
+        if (shortOfBaseline(migration, replaces)) {
+          throw new IllegalStateException(shortOfBaselineMessage(migration, replaces));
         }
         plan.add(new Record(migration.version(), migration.checksum(), "Recorded '"
             + migration.version() + "' as applied: it replaces migrations already applied here."));
@@ -1022,6 +1056,12 @@ public final class MigrationRunner {
       } else if (applied == null) {
         List<String> replaces = replacements.getOrDefault(version, List.of());
         boolean replaced = !replaces.isEmpty() && history.keySet().containsAll(replaces);
+        if (replaced && shortOfBaseline(migration, replaces)) {
+          rows.add(new MigrationStatus(version, State.PENDING, "this database reaches only "
+              + newestOf(replaces)
+              + ", below its version; migrate stops until the files after it are restored"));
+          continue;
+        }
         List<String> required = Precondition.of(migration).stream()
             .map(precondition -> "requires " + precondition.describe()
                 + (precondition.skip() ? ", else skipped" : ""))
