@@ -6,6 +6,10 @@ All notable changes to Migrax are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0-rc.4] - 2026-11-29
+
+Release candidate for 0.20.0, for testing.
+
 ### Added
 - Checked on Neon (PostgreSQL 17). Migrations need the connection string without `-pooler`:
   Neon's pooler can lose the lock Migrax holds while it migrates.
@@ -76,8 +80,9 @@ All notable changes to Migrax are listed here. The format follows
 - `INCLUDE` columns of a PostgreSQL index were taken for key columns; drift checks and the
   first `generate` now leave them out.
 - Oracle 21 and later: a column default that draws from a sequence
-  (`"SHOP"."ORDERS_SEQ"."NEXTVAL"`) is left out like the other sequence defaults. Before, a schema file read from such a database
-  kept it and wrote a default whose sequence the migration never creates.
+  (`"SHOP"."ORDERS_SEQ"."NEXTVAL"`) is left out like the other sequence defaults. Before, a
+  schema file read from such a database kept it and wrote a default whose sequence the
+  migration never creates.
 
 ## [0.20.0-rc.3] - 2026-11-26
 
@@ -1342,7 +1347,8 @@ First release.
 - **Command line.** Installers for Windows, macOS and Linux; works from any service folder
   without configuration.
 
-[Unreleased]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.3...HEAD
+[Unreleased]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.4...HEAD
+[0.20.0-rc.4]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.3...v0.20.0-rc.4
 [0.20.0-rc.3]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.2...v0.20.0-rc.3
 [0.20.0-rc.2]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.1...v0.20.0-rc.2
 [0.20.0-rc.1]: https://github.com/fsmutimeer/migrax/compare/v0.19.0...v0.20.0-rc.1
