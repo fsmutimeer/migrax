@@ -6,6 +6,10 @@ All notable changes to Migrax are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0-rc.5] - 2026-11-30
+
+Release candidate for 0.20.0, for testing.
+
 ### Added
 - `migrax.exclude-tables` (`MIGRAX_EXCLUDE_TABLES`): tables an entity maps that should never
   exist, left out with the foreign keys that point at them. For example hawkBit's
@@ -1385,7 +1389,8 @@ First release.
 - **Command line.** Installers for Windows, macOS and Linux; works from any service folder
   without configuration.
 
-[Unreleased]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.4...HEAD
+[Unreleased]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.5...HEAD
+[0.20.0-rc.5]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.4...v0.20.0-rc.5
 [0.20.0-rc.4]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.3...v0.20.0-rc.4
 [0.20.0-rc.3]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.2...v0.20.0-rc.3
 [0.20.0-rc.2]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.1...v0.20.0-rc.2
