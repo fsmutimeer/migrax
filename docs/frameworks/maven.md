@@ -21,8 +21,30 @@ you prefer not to install the CLI.
 </build>
 ```
 
-Maven downloads it from Maven Central. Goals compile the project and use its runtime classpath,
-so no other configuration is needed.
+Maven downloads it from Maven Central. Goals use the project's runtime classpath, and the goals
+that read the entities (`generate`, `check`, `plan`, `verify`, `report`, `merge`, `import`,
+`drift`) compile the project first, so no other configuration is needed.
+
+### Database driver
+
+The goals connect with the JDBC driver on the project's runtime classpath. When the module
+doesn't have the driver as a runtime dependency (it only has entities, or the driver is a test
+dependency), add it to the plugin:
+
+```xml title="pom.xml"
+<plugin>
+  <groupId>org.migrax</groupId>
+  <artifactId>migrax</artifactId>
+  <version>0.19.0</version>
+  <dependencies>
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <version>42.7.8</version>
+    </dependency>
+  </dependencies>
+</plugin>
+```
 
 ## Goals
 

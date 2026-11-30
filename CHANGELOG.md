@@ -6,6 +6,23 @@ All notable changes to Migrax are listed here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Maven plugin goals that don't compile the project, such as `migrax:migrate`,
+  `migrax:status` and `migrax:lint`, work in a project that hasn't been compiled yet. Before,
+  they stopped with "Configured runtime classpath entry does not exist" for `target/classes`.
+  They now say that Java migrations of the module aren't seen until it is compiled.
+- Maven plugin: `migrax:import` and `migrax:drift` compile the project first, like
+  `migrax:generate`. Before, `migrax:import` read the entities from old classes (or none), and
+  saved the snapshot from them.
+- Maven plugin: more hints give the Maven property instead of the command line option, such as
+  `mvn migrax:drift -Dmigrax.entities=true`, `mvn migrax:migrate -Dmigrax.sql=true` and
+  "rerun with `-Dmigrax.confirm=true`". Before, they said `--entities`, `--sql` or `--yes`,
+  which Maven doesn't accept.
+- Error MXE106 says "No JDBC driver on the runtime classpath accepts URL" instead of naming the
+  "service runtime dependencies", and its hint says a dependency of the Maven plugin works too.
+  The Maven plugin page shows how to add a driver to the plugin when the module doesn't depend
+  on one.
+
 ## [0.20.0-rc.4] - 2026-11-29
 
 Release candidate for 0.20.0, for testing.

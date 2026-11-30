@@ -373,4 +373,15 @@ class RuntimeJdbcTest {
       assertTrue(message(secret, secret).endsWith(HIDDEN));
     });
   }
+
+  @Test
+  void saysWhenNoDriverAcceptsTheUrl() throws Exception {
+    try (URLClassLoader empty = new URLClassLoader(new URL[0], null)) {
+      SQLException error = assertThrows(SQLException.class,
+          () -> RuntimeJdbc.connect(empty, "jdbc:none:x", null, null));
+      // MXE106 and its hint are found by "No JDBC driver".
+      assertEquals("No JDBC driver on the runtime classpath accepts URL: jdbc:none:x. Add the "
+          + "database driver as a dependency.", error.getMessage());
+    }
+  }
 }

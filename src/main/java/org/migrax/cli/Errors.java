@@ -22,9 +22,9 @@ final class Errors {
       }
       if (current instanceof java.sql.SQLException sql
           && sql.getMessage() != null && sql.getMessage().contains("No JDBC driver")) {
-        return "Add the database driver as a runtime dependency of the project, or run "
-            + "'migrax doctor'. Without a project, pass --classpath <driver.jar> or put the jar "
-            + "in the drivers folder (MIGRAX_DRIVERS).";
+        return "A runtime dependency of the project works, and with the Maven plugin also a "
+            + "dependency of the plugin. Without a project, pass --classpath <driver.jar> or put "
+            + "the jar in the drivers folder (MIGRAX_DRIVERS). 'migrax doctor' checks the setup.";
       }
       if (current instanceof java.sql.SQLException sql && sql.getMessage() != null
           && sql.getMessage().contains("log_bin_trust_function_creators")) {

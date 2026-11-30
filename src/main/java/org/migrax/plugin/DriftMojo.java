@@ -10,6 +10,7 @@ import org.apache.maven.plugins.annotations.ResolutionScope;
 
 /** {@code mvn migrax:drift}: compares the live database with the expected schema ({@code migrax drift}). */
 @Mojo(name = "drift", requiresDependencyResolution = ResolutionScope.RUNTIME, threadSafe = true)
+@Execute(phase = LifecyclePhase.COMPILE)
 public final class DriftMojo extends AbstractMigraxMojo {
   /** Compare with the entities instead of the snapshot. */
   @Parameter(property = "migrax.entities", defaultValue = "false")
