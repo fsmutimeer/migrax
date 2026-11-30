@@ -6,6 +6,21 @@ All notable changes to Migrax are listed here. The format follows
 
 ## [Unreleased]
 
+### Security
+- On Windows, a project folder whose name holds `&` (or another character cmd.exe reads as a
+  command separator, such as `R&D`) no longer runs part of the name as a command when Migrax
+  calls Maven or Gradle (`mvnw.cmd`, `mvn.cmd`, `gradle.bat`). Migrax passes its own files to
+  the build relative to the project folder, and quotes what cmd.exe would split.
+- The command line no longer loads a Maven project's test dependencies (H2, Testcontainers and
+  the like) into the process that migrates: it reads the compile, provided and runtime scopes.
+  Before, every scope was included. If your JDBC driver is only a test dependency, make it a
+  runtime one, or pass it with `--classpath` or the drivers folder (`MIGRAX_DRIVERS`).
+
+### Fixed
+- `clean` lists the partitions that live in another schema than their PostgreSQL partitioned
+  table (`partition other.orders_2025 (of orders, in another schema)`), in `--dry-run` and
+  before it asks; dropping the table drops them too. JSON: `partitionsInOtherSchemas`.
+
 ## [0.20.0-rc.5] - 2026-11-30
 
 Release candidate for 0.20.0, for testing.

@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.regex.Pattern;
 
 /**
@@ -548,6 +549,25 @@ public class PostgresDialect extends AbstractDialect {
     @Override
     public Set<String> partitions(Connection connection, String schema) {
       return relationNames(connection, schema, "", "c.relispartition AND ");
+    }
+
+    /**
+     * Partitions of the schema's partitioned tables that live in another schema, at every
+     * level ({@code pg_partition_tree}, PostgreSQL 12 and newer).
+     */
+    @Override
+    public Map<String, String> partitionsElsewhere(Connection connection, String schema) {
+      String namespace = schema == null ? "current_schema()" : "?";
+      Map<String, String> partitions = new TreeMap<>();
+      for (String[] row : query(connection, "SELECT pn.nspname || '.' || c.relname, p.relname "
+          + "FROM pg_class p JOIN pg_namespace n ON n.oid = p.relnamespace "
+          + "CROSS JOIN LATERAL pg_partition_tree(p.oid) t JOIN pg_class c ON c.oid = t.relid "
+          + "JOIN pg_namespace pn ON pn.oid = c.relnamespace WHERE p.relkind = 'p' "
+          + "AND NOT p.relispartition AND pn.nspname <> n.nspname AND n.nspname = "
+          + namespace, schema)) {
+        partitions.put(row[0], row[1]);
+      }
+      return partitions;
     }
 
     /** Foreign keys with a parent key ({@code conparentid}, PostgreSQL 11 and newer). */

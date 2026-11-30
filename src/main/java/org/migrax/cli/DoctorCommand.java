@@ -280,7 +280,8 @@ final class DoctorCommand implements Command {
       } catch (Exception e) {
         doctor.fail("Database connection: " + Errors.describe(e), withoutJava
             ? "Check the URL, user, password and that the JDBC driver is in MIGRAX_DRIVERS."
-            : "Check the URL, user, password and that the JDBC driver is a project dependency.");
+            : "Check the URL, user, password and that the JDBC driver is a compile or runtime "
+                + "dependency of the project (not test).");
       }
     }
 

@@ -18,6 +18,7 @@ import java.sql.Statement;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /** {@code migrax clean}: drop every table, view and sequence, for development databases. */
 final class CleanCommand implements Command {
@@ -258,12 +259,13 @@ final class CleanCommand implements Command {
 
   /** What clean finds in one schema. */
   private record Objects(List<String> tables, List<String> views, List<String> sequences,
-                         SchemaModel schema) {
+                         SchemaModel schema, Map<String, String> partitionsElsewhere) {
     static Objects read(Connection connection, String schema) throws SQLException {
       return new Objects(DatabaseSchemaReader.objectNames(connection, schema, "TABLE"),
           DatabaseSchemaReader.objectNames(connection, schema, "VIEW"),
           DatabaseSchemaReader.sequencesIn(connection, schema),
-          DatabaseSchemaReader.read(connection, schema));
+          DatabaseSchemaReader.read(connection, schema),
+          DatabaseSchemaReader.partitionsElsewhere(connection, schema));
     }
 
     boolean isEmpty() {
@@ -273,6 +275,9 @@ final class CleanCommand implements Command {
     String count() {
       List<String> parts = new ArrayList<>();
       parts.add(tables.size() + " table(s)");
+      if (!partitionsElsewhere.isEmpty()) {
+        parts.add(partitionsElsewhere.size() + " partition(s) in another schema");
+      }
       if (!views.isEmpty()) {
         parts.add(views.size() + " view(s)");
       }
@@ -283,11 +288,17 @@ final class CleanCommand implements Command {
     }
 
     Object json() {
-      return JsonOut.object("tables", tables, "views", views, "sequences", sequences);
+      return partitionsElsewhere.isEmpty()
+          ? JsonOut.object("tables", tables, "views", views, "sequences", sequences)
+          : JsonOut.object("tables", tables, "views", views, "sequences", sequences,
+              "partitionsInOtherSchemas", List.copyOf(partitionsElsewhere.keySet()));
     }
 
     void print(PrintStream out) {
       tables.forEach(t -> out.println("  table    " + t));
+      // PostgreSQL drops every partition with its table, also one in another schema.
+      partitionsElsewhere.forEach((partition, table) ->
+          out.println("  partition " + partition + " (of " + table + ", in another schema)"));
       views.forEach(v -> out.println("  view     " + v));
       sequences.forEach(s -> out.println("  sequence " + s.toLowerCase(Locale.ROOT)));
     }

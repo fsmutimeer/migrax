@@ -20,7 +20,7 @@ the command's own fields:
 | `migrate` | `schemas`: one entry per schema with `schema`, `applied`, `total`; with `--dry-run`, `wouldApply` (the pending migrations) |
 | `rollback` | `schemas`: `schema`, `rolledBack` (or `wouldRollBack` with `--dry-run`) |
 | `repair` | `action`; `repaired` or `forgotten` (the migrations) |
-| `clean` | `schemas`: `schema`, `dropped` (or `wouldDrop` with `--dry-run`) with `tables`, `views`, `sequences` |
+| `clean` | `schemas`: `schema`, `dropped` (or `wouldDrop` with `--dry-run`) with `tables`, `views`, `sequences`, and `partitionsInOtherSchemas` when PostgreSQL partitions in another schema go with a table |
 | `doctor` | `checks` (each with `status`: `ok`, `info`, `warn` or `fail`, `message`, `fix`), `failures`, `warnings` |
 | `new`, `squash` | `created`; `squash` also `replaces` |
 | `merge` | `renamed` (each with `from`, `to`), `snapshotRebuilt` |

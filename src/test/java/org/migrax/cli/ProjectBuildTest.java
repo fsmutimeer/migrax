@@ -42,14 +42,24 @@ class ProjectBuildTest {
             Path root = Path.of(System.getProperty("user.dir"));
             Files.writeString(root.resolve("invocations.log"), String.join(" ", args) + "\\n",
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
-            if (Files.exists(root.resolve("fail"))) {
+            java.util.List<String> list = java.util.List.of(args);
+            boolean runtime = list.contains("-DincludeScope=runtime");
+            if (Files.exists(root.resolve("fail"))
+                || runtime && Files.exists(root.resolve("fail-runtime"))) {
               System.out.println("[ERROR] simulated build failure");
               System.exit(1);
             }
+            // With a "scopes" file each scope has a jar of its own besides the shared one.
+            String jars = root.resolve("dependency.jar").toString();
+            if (Files.exists(root.resolve("scopes"))) {
+              jars = runtime ? jars + java.io.File.pathSeparator + root.resolve("runtime.jar")
+                  : root.resolve("compile.jar") + java.io.File.pathSeparator + jars;
+            }
             for (String arg : args) {
-              if (arg.startsWith("-Dmdep.outputFile=")) {
-                Files.writeString(Path.of(arg.substring("-Dmdep.outputFile=".length())),
-                    root.resolve("dependency.jar").toString());
+              for (String option : java.util.List.of("-Dmdep.outputFile=", "-Dmigrax.output=")) {
+                if (arg.startsWith(option)) {
+                  Files.writeString(Path.of(arg.substring(option.length())), jars);
+                }
               }
             }
           }
@@ -72,8 +82,102 @@ class ProjectBuildTest {
         .prepare(new ProjectBuild.Request(compile, refresh));
   }
 
-  private List<String> calls() throws IOException {
+  /** Every Maven run. A resolution is two: compile (with provided) and runtime scope. */
+  private List<String> runs() throws IOException {
     return Files.exists(invocations) ? Files.readAllLines(invocations) : List.of();
+  }
+
+  /** One line per resolution: its first run, which also compiles when needed. */
+  private List<String> calls() throws IOException {
+    return runs().stream().filter(line -> line.contains("-DincludeScope=compile")).toList();
+  }
+
+  private static boolean hasGoal(String line, String goal) {
+    return List.of(line.split(" ")).contains(goal);
+  }
+
+  @Test
+  void aFolderNameNeverRunsAsACommand() throws Exception {
+    // cmd.exe runs mvnw.cmd: an unquoted & in a path ended the command and ran "md PWNMARK".
+    Path folder = Files.createDirectory(project.resolve("inj&md,PWNMARK"));
+    for (String file : List.of("pom.xml", "FakeMaven.java", "mvnw", "mvnw.cmd")) {
+      if (Files.exists(project.resolve(file))) {
+        Files.copy(project.resolve(file), folder.resolve(file));
+      }
+    }
+    folder.resolve("mvnw").toFile().setExecutable(true);
+    Files.copy(dependency, folder.resolve("dependency.jar"));
+
+    ProjectBuild.Result result = new ProjectBuild(folder,
+        new PrintStream(new ByteArrayOutputStream())).prepare(new ProjectBuild.Request(false,
+        false));
+    assertEquals(List.of(folder.resolve("dependency.jar")), result.dependencies());
+    assertFalse(Files.exists(folder.resolve("PWNMARK")), "a command ran");
+    assertFalse(Files.exists(project.resolve("PWNMARK")), "a command ran");
+  }
+
+  @Test
+  void mergesTheCompileAndRuntimeScopes() throws Exception {
+    Files.createFile(project.resolve("scopes"));
+    Path compile = Files.createFile(project.resolve("compile.jar"));
+    Path runtime = Files.createFile(project.resolve("runtime.jar"));
+    // Compile scope first, then what only runtime adds; the shared jar once.
+    assertEquals(List.of(compile, dependency, runtime), prepare(false, false).dependencies());
+  }
+
+  @Test
+  void aFailedRuntimeRunKeepsTheLastClasspath() throws Exception {
+    prepare(false, false);
+    Path cached = project.resolve(".migrax/classpath.txt");
+    String before = Files.readString(cached);
+    Files.writeString(project.resolve("pom.xml"), "<project><groupId>y</groupId></project>");
+    Files.createFile(project.resolve("fail-runtime"));
+    assertThrows(IOException.class, () -> prepare(false, false));
+    assertEquals(before, Files.readString(cached));
+    assertFalse(Files.exists(project.resolve(".migrax/classpath.txt.runtime.new")));
+  }
+
+  @Test
+  void gradleGetsNoFolderOfTheUser() throws Exception {
+    Path gradle = Files.createDirectory(project.resolve("gradle-project"));
+    Files.writeString(gradle.resolve("build.gradle"), "plugins { id 'java' }\n");
+    Files.copy(project.resolve("FakeMaven.java"), gradle.resolve("FakeMaven.java"));
+    Files.copy(dependency, gradle.resolve("dependency.jar"));
+    String java = Path.of(System.getProperty("java.home"), "bin", "java").toString();
+    if (System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win")) {
+      Files.writeString(gradle.resolve("gradlew.bat"),
+          "@\"" + java + "\" \"%~dp0FakeMaven.java\" %*\r\n");
+    } else {
+      Path wrapper = gradle.resolve("gradlew");
+      Files.writeString(wrapper, "#!/bin/sh\nexec '" + java
+          + "' \"$(dirname \"$0\")/FakeMaven.java\" \"$@\"\n");
+      wrapper.toFile().setExecutable(true);
+    }
+
+    ProjectBuild.Result result = new ProjectBuild(gradle,
+        new PrintStream(new ByteArrayOutputStream())).prepare(new ProjectBuild.Request(false,
+        false));
+    assertEquals(ProjectBuild.Tool.GRADLE, result.tool());
+    assertEquals(List.of(gradle.resolve("dependency.jar")), result.dependencies());
+    String arguments = Files.readString(gradle.resolve("invocations.log"));
+    assertFalse(arguments.contains(gradle.toString()), arguments);
+    assertFalse(arguments.contains("migrax.root"), arguments);
+    // The init script finds the project from where Gradle started, also in a daemon.
+    assertTrue(Files.readString(gradle.resolve(".migrax/migrax-classpath.gradle"))
+        .contains("gradle.startParameter.currentDir"));
+  }
+
+  @Test
+  void quotesWhatCmdWouldSplit() {
+    List<String> command = List.of("C:\\R&D\\mvnw.cmd", "-q", "-DexcludeGroupIds=",
+        "-Dmdep.outputFile=.migrax\\classpath.txt.new", "a,b", "\"already quoted&\"");
+    assertEquals(List.of("\"C:\\R&D\\mvnw.cmd\"", "-q", "-DexcludeGroupIds=",
+            "-Dmdep.outputFile=.migrax\\classpath.txt.new", "\"a,b\"", "\"already quoted&\""),
+        ProjectBuild.forCmd(command, true));
+    // Not cmd.exe: an .exe, or another system, gets the arguments as they are.
+    assertEquals(command, ProjectBuild.forCmd(command, false));
+    List<String> exe = List.of("C:\\R&D\\mvn.exe", "a&b");
+    assertEquals(exe, ProjectBuild.forCmd(exe, true));
   }
 
   @Test
@@ -85,7 +189,14 @@ class ProjectBuildTest {
     assertTrue(calls().get(0).contains("dependency:build-classpath"), calls().get(0));
     // A project property such as hawkBit's excludeGroupIds=org.eclipse must not filter it.
     List<String> arguments = List.of(calls().get(0).split(" "));
-    for (String filter : List.of("includeScope", "excludeScope", "includeGroupIds",
+    // No folder name of the user reaches the command line (cmd.exe splits on & and more).
+    assertFalse(runs().stream().anyMatch(line -> line.contains(project.toString())), runs()
+        .toString());
+    // Test scope stays out: compile (with provided) and runtime, never every scope.
+    assertEquals(2, runs().size(), runs().toString());
+    assertTrue(List.of(runs().get(0).split(" ")).contains("-DincludeScope=compile"), runs().get(0));
+    assertTrue(List.of(runs().get(1).split(" ")).contains("-DincludeScope=runtime"), runs().get(1));
+    for (String filter : List.of("excludeScope", "includeGroupIds",
         "excludeGroupIds", "includeArtifactIds", "excludeArtifactIds", "includeClassifiers",
         "excludeClassifiers", "includeTypes", "excludeTypes")) {
       assertTrue(arguments.contains("-D" + filter + "="), filter + ": " + arguments);
@@ -115,7 +226,7 @@ class ProjectBuildTest {
 
     prepare(true, false);
     assertEquals(1, calls().size());
-    assertTrue(calls().get(0).contains("compile"), calls().get(0));
+    assertTrue(hasGoal(calls().get(0), "compile"), calls().get(0));
 
     prepare(true, false);
     assertEquals(1, calls().size(), "unchanged sources should not recompile");
@@ -123,7 +234,7 @@ class ProjectBuildTest {
     Files.setLastModifiedTime(source, FileTime.fromMillis(System.currentTimeMillis() + 5_000));
     prepare(true, false);
     assertEquals(2, calls().size(), "edited sources should recompile");
-    assertTrue(calls().get(1).contains("compile"), calls().get(1));
+    assertTrue(hasGoal(calls().get(1), "compile"), calls().get(1));
   }
 
   /** Compiles the sources into target/classes, as a real Maven build would. */

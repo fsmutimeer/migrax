@@ -1264,12 +1264,15 @@ class DatabaseEngineIT {
    * table-missing precondition.
    */
   private static void exercisePartitionedTables(Database database) throws Exception {
+    String id;
     try (Connection connection = database.connect()) {
-      String id = org.migrax.dialect.Dialects.forConnection(connection).orElseThrow().id();
+      id = org.migrax.dialect.Dialects.forConnection(connection).orElseThrow().id();
       if (!id.equals("postgresql") && !id.equals("yugabytedb")) {
         return;
       }
     }
+    // pg_partition_tree is PostgreSQL 12 and newer; YugabyteDB 2024.2 is PostgreSQL 11.
+    boolean partitionTree = id.equals("postgresql");
     try {
       try (Connection connection = database.connect();
            Statement statement = connection.createStatement()) {
@@ -1280,6 +1283,11 @@ class DatabaseEngineIT {
             + "FOR VALUES FROM (0) TO (100)");
         statement.execute("CREATE TABLE part_probe.events_2 PARTITION OF part_probe.events "
             + "FOR VALUES FROM (100) TO (200)");
+        if (partitionTree) {
+          statement.execute("CREATE SCHEMA part_other");
+          statement.execute("CREATE TABLE part_other.events_3 PARTITION OF part_probe.events "
+              + "FOR VALUES FROM (200) TO (300)");
+        }
         statement.execute("COMMENT ON TABLE part_probe.events IS 'All events'");
         statement.execute("COMMENT ON COLUMN part_probe.events.note IS 'Free text'");
         // YugabyteDB 2024.2 can't point a foreign key at a partitioned table yet.
@@ -1307,9 +1315,11 @@ class DatabaseEngineIT {
         assertEquals("All events", events.comment());
         assertEquals("Free text", events.column("note").comment());
         // PostgreSQL keeps a copy of the key for each partition it points at.
-        assertEquals(!keyToPartitioned ? List.of() : List.of(new org.migrax.model.SchemaModel.ForeignKey("fk_plain_event",
-            List.of("event_id", "event_created"), "events", List.of("id", "created"), null,
-            null)), model.table("plain").foreignKeys().stream().map(key ->
+        List<org.migrax.model.SchemaModel.ForeignKey> expectedKeys = !keyToPartitioned
+            ? List.of() : List.of(new org.migrax.model.SchemaModel.ForeignKey("fk_plain_event",
+                List.of("event_id", "event_created"), "events", List.of("id", "created"), null,
+                null));
+        assertEquals(expectedKeys, model.table("plain").foreignKeys().stream().map(key ->
             new org.migrax.model.SchemaModel.ForeignKey(key.name(), key.columns(),
                 key.referencedTable(), key.referencedColumns(), null, null)).toList());
         // A guarded migration sees the partitioned table: its CREATE TABLE is skipped.
@@ -1324,7 +1334,28 @@ class DatabaseEngineIT {
             .objectNames(connection, "part_probe", "TABLE").stream()
             .filter(name -> !name.startsWith("migrax_")).sorted().toList());
       }
+      if (partitionTree) {
+        // clean drops events_3 with its table: the dry run says so, though it is elsewhere.
+        try (Connection connection = database.connect()) {
+          assertEquals(java.util.Map.of("part_other.events_3", "events"),
+              org.migrax.plugin.DatabaseSchemaReader.partitionsElsewhere(connection,
+                  "part_probe"));
+        }
+        String dryRun = cleanOutput(database, "part_probe", "--dry-run");
+        assertTrue(dryRun.contains("partition part_other.events_3 (of events, in another "
+            + "schema)"), dryRun);
+        String json = cleanOutput(database, "part_probe", "--dry-run", "--json");
+        assertTrue(json.contains("\"partitionsInOtherSchemas\":[\"part_other.events_3\"]"), json);
+      }
       assertEquals(0, cleanSchema(database, "part_probe"));
+      if (partitionTree) {
+        try (Connection connection = database.connect();
+             Statement statement = connection.createStatement();
+             java.sql.ResultSet gone = statement.executeQuery(
+                 "SELECT to_regclass('part_other.events_3') IS NULL")) {
+          assertTrue(gone.next() && gone.getBoolean(1), "the partition went with its table");
+        }
+      }
       try (Connection connection = database.connect()) {
         assertEquals(List.of(), org.migrax.plugin.DatabaseSchemaReader.objectNames(connection,
             "part_probe", "TABLE"));
@@ -1333,6 +1364,7 @@ class DatabaseEngineIT {
       try (Connection connection = database.connect();
            Statement statement = connection.createStatement()) {
         statement.execute("DROP SCHEMA IF EXISTS part_probe CASCADE");
+        statement.execute("DROP SCHEMA IF EXISTS part_other CASCADE");
       }
     }
   }
@@ -1349,6 +1381,19 @@ class DatabaseEngineIT {
 
   private static int cleanSchema(Database database, String schema) throws Exception {
     return clean(database, "--schema", schema);
+  }
+
+  /** What clean prints for one schema, with the given flags (--dry-run, --json). */
+  private static String cleanOutput(Database database, String schema, String... flags)
+      throws Exception {
+    List<String> args = new java.util.ArrayList<>(List.of("clean", "--schema", schema, "--url",
+        database.url(), "--user", database.user(), "--password", database.password(), "--dir",
+        Files.createTempDirectory("migrax-clean-it").toString(), "--no-build"));
+    args.addAll(List.of(flags));
+    java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+    org.migrax.cli.Main.run(args.toArray(String[]::new), new java.io.PrintStream(out, true),
+        new java.io.PrintStream(out, true));
+    return out.toString(java.nio.charset.StandardCharsets.UTF_8);
   }
 
   private static int clean(Database database, String option, String schema) throws Exception {

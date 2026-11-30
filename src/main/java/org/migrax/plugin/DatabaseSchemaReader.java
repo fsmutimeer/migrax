@@ -539,6 +539,21 @@ public final class DatabaseSchemaReader {
   }
 
   /**
+   * Partitions of the schema's tables that live in another schema ({@code schema.name}), each
+   * with its table: dropping the table drops them too, though another schema lists them.
+   *
+   * @param schema the schema, or null for the connection's default
+   * @since 0.20.0
+   */
+  public static Map<String, String> partitionsElsewhere(Connection connection, String schema)
+      throws SQLException {
+    SchemaCatalog schemaCatalog = schemaCatalog(connection);
+    String resolved = resolveSchema(connection, connection.getMetaData(), schema,
+        () -> schemaCatalog);
+    return schemaCatalog.partitionsElsewhere(connection, resolved);
+  }
+
+  /**
    * Every object of a type ({@code TABLE} or {@code VIEW}) in the schema, Migrax's own tables
    * included, as the database spells the names. SQLite's internal tables, Oracle's recycle bin
    * and objects that belong to an extension (PostGIS's {@code spatial_ref_sys}) are left out.

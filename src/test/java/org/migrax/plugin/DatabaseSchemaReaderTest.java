@@ -332,6 +332,7 @@ class DatabaseSchemaReaderTest {
         assertEquals(Set.of(), catalog(name).partitions(connection, "PUBLIC"), name);
         assertEquals(Set.of(), catalog(name).partitions(connection, null), name);
         assertEquals(Set.of(), catalog(name).derivedForeignKeys(connection, null, "T"), name);
+        assertEquals(java.util.Map.of(), catalog(name).partitionsElsewhere(connection, null), name);
       }
     }
   }
