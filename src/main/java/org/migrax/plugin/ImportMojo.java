@@ -10,6 +10,7 @@ import org.apache.maven.plugins.annotations.ResolutionScope;
 
 /** {@code mvn migrax:import}: adopts a database managed by Flyway or Liquibase ({@code migrax import}). */
 @Mojo(name = "import", requiresDependencyResolution = ResolutionScope.RUNTIME, threadSafe = true)
+@Execute(phase = LifecyclePhase.COMPILE)
 public final class ImportMojo extends AbstractMigraxMojo {
   /** flyway or liquibase. */
   @Parameter(property = "migrax.from", required = true)

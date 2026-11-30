@@ -306,7 +306,7 @@ public final class RuntimeJdbc {
       throw e;
     }
     throw new SQLException(
-        "No JDBC driver in the service runtime dependencies accepts URL: " + sanitizeUrl(url)
-            + ". Ensure the database driver is a runtime dependency of the service.");
+        "No JDBC driver on the runtime classpath accepts URL: " + sanitizeUrl(url)
+            + ". Add the database driver as a dependency.");
   }
 }
