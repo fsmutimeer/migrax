@@ -31,6 +31,20 @@ final class ProjectBuild {
   static final String BUILD_STAMP_FILE = "build.stamp";
 
   private static final List<String> MAVEN_BUILD_FILES = List.of("pom.xml");
+  /**
+   * Properties maven-dependency-plugin's build-classpath reads to leave dependencies out.
+   * Cleared as user properties, they also win over a POM property of the same name for every
+   * plugin in that run (it compiles too); these names are specific enough. Not classifier: a
+   * common name, and only with one does the plugin read type.
+   */
+  private static final List<String> DEPENDENCY_FILTERS = List.of("includeScope", "excludeScope",
+      "includeGroupIds", "excludeGroupIds", "includeArtifactIds", "excludeArtifactIds",
+      "includeClassifiers", "excludeClassifiers", "includeTypes", "excludeTypes");
+  /**
+   * Changes when the Maven command changes what it resolves, so classpaths cached by an older
+   * Migrax are resolved again once (2: the filters above are cleared).
+   */
+  private static final String MAVEN_CLASSPATH_VERSION = "maven-classpath-2";
   private static final List<String> GRADLE_BUILD_FILES = List.of(
       "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
       "gradle.properties", "gradle/libs.versions.toml");
@@ -231,9 +245,18 @@ final class ProjectBuild {
     }
     command.add("dependency:build-classpath");
     command.add("-Dmdep.outputFile=" + classpathFile.toAbsolutePath());
-    command.add("-Dmdep.includeScope=runtime");
+    // Every scope: provided holds API jars the entities need (jakarta.persistence in Jakarta EE
+    // apps), runtime the JDBC driver. The filters read plain property names, and a project may
+    // define one for another tool (hawkBit's excludeGroupIds=org.eclipse for its license
+    // check dropped its own modules and EclipseLink), so each is cleared.
+    for (String filter : DEPENDENCY_FILTERS) {
+      command.add("-D" + filter + "=");
+    }
+    // A project property excludeTransitive=true would keep only direct dependencies.
+    command.add("-DexcludeTransitive=false");
     return command;
   }
+
 
   private List<String> gradleCommand(boolean compile, Path classpathFile, Path state)
       throws IOException {
@@ -439,6 +462,9 @@ final class ProjectBuild {
   private String buildFilesHash(Tool tool) throws IOException {
     List<String> files = tool == Tool.MAVEN ? MAVEN_BUILD_FILES : GRADLE_BUILD_FILES;
     MessageDigest digest = sha256();
+    if (tool == Tool.MAVEN) {
+      digest.update(MAVEN_CLASSPATH_VERSION.getBytes(StandardCharsets.UTF_8));
+    }
     for (String file : files) {
       Path path = root.resolve(file);
       digest.update(file.getBytes(StandardCharsets.UTF_8));

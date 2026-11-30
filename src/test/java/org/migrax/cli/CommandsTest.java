@@ -11,6 +11,7 @@ import java.io.StringReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.util.stream.Stream;
@@ -108,6 +109,18 @@ class CommandsTest {
     Files.writeString(snapshot,
         Files.readString(snapshot).replace("{\"name\":\"name\"", "{\"name\":\"old_name\""));
     execute("ALTER TABLE sample_entity RENAME COLUMN name TO old_name");
+  }
+
+  @Test
+  void leavesOutExcludedTables() throws Exception {
+    setUp();
+    Result before = cli("plan");
+    assertTrue(before.out().contains("create table sample_entity"), before.all());
+
+    Files.writeString(project.resolve("src/main/resources/application.properties"),
+        "migrax.exclude-tables=Other, SAMPLE_ENTITY\n", StandardOpenOption.APPEND);
+    Result after = cli("plan");
+    assertFalse(after.out().contains("sample_entity"), after.all());
   }
 
   @Test

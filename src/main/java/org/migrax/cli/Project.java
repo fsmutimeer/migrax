@@ -391,12 +391,16 @@ final class Project implements AutoCloseable {
     return ModelExtractor.Mode.parse(setting("--extractor", "extractor"));
   }
 
-  /** Hibernate settings plus Migrax's own reader settings (migrax.enum-checks). */
+  /** Hibernate settings plus Migrax's own reader settings (enum-checks, exclude-tables). */
   private Map<String, String> readerSettings() throws Exception {
     Map<String, String> settings = new java.util.LinkedHashMap<>(hibernateSettings());
     String enumChecks = setting(null, "enum-checks");
     if (enumChecks != null) {
       settings.put("migrax.enum-checks", enumChecks.trim());
+    }
+    String excluded = setting(null, "exclude-tables");
+    if (excluded != null) {
+      settings.put(ModelExtractor.EXCLUDE_TABLES, excluded.trim());
     }
     return settings;
   }

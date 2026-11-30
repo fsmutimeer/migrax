@@ -83,6 +83,16 @@ class ProjectBuildTest {
     assertEquals(List.of(dependency), first.dependencies());
     assertEquals(1, calls().size());
     assertTrue(calls().get(0).contains("dependency:build-classpath"), calls().get(0));
+    // A project property such as hawkBit's excludeGroupIds=org.eclipse must not filter it.
+    List<String> arguments = List.of(calls().get(0).split(" "));
+    for (String filter : List.of("includeScope", "excludeScope", "includeGroupIds",
+        "excludeGroupIds", "includeArtifactIds", "excludeArtifactIds", "includeClassifiers",
+        "excludeClassifiers", "includeTypes", "excludeTypes")) {
+      assertTrue(arguments.contains("-D" + filter + "="), filter + ": " + arguments);
+    }
+    assertTrue(arguments.contains("-DexcludeTransitive=false"), arguments.toString());
+    // The property is includeScope; mdep.includeScope never had an effect.
+    assertFalse(calls().get(0).contains("mdep.includeScope"), calls().get(0));
     assertTrue(Files.isRegularFile(project.resolve(".migrax/.gitignore")));
 
     prepare(false, false);
