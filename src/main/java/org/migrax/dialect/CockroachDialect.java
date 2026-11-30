@@ -42,6 +42,18 @@ public final class CockroachDialect extends PostgresDialect {
         return Set.of();
       }
 
+      /** CockroachDB partitions rows of one table; it has no partition tables to leave out. */
+      @Override
+      public Set<String> partitions(Connection connection, String schema) {
+        return Set.of();
+      }
+
+      @Override
+      public Set<String> derivedForeignKeys(Connection connection, String schema,
+                                            String table) {
+        return Set.of();
+      }
+
       @Override
       public Map<String, IndexDefinition> indexDefinitions(Connection connection,
           String schema, String table) {

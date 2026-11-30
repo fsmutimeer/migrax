@@ -406,10 +406,11 @@ public class PostgresDialect extends AbstractDialect {
       }
       for (String[] row : query(connection, "SELECT c.relname, NULL, obj_description(c.oid, "
           + "'pg_class') FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE "
-          + "c.relkind = 'r' AND n.nspname = " + namespace + " UNION ALL SELECT c.relname, "
-          + "a.attname, col_description(c.oid, a.attnum) FROM pg_class c JOIN pg_namespace n ON "
-          + "n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid WHERE c.relkind = "
-          + "'r' AND a.attnum > 0 AND n.nspname = " + namespace, schema, schema)) {
+          + "c.relkind IN ('r', 'p') AND n.nspname = " + namespace + " UNION ALL SELECT "
+          + "c.relname, a.attname, col_description(c.oid, a.attnum) FROM pg_class c JOIN "
+          + "pg_namespace n ON n.oid = c.relnamespace JOIN pg_attribute a ON a.attrelid = c.oid "
+          + "WHERE c.relkind IN ('r', 'p') AND a.attnum > 0 AND n.nspname = " + namespace,
+          schema, schema)) {
         details.addComment(row[0], row[1], row[2]);
       }
     }
@@ -537,14 +538,47 @@ public class PostgresDialect extends AbstractDialect {
       return types;
     }
 
+    /** Partitioned tables are tables too; the driver reports them as PARTITIONED TABLE. */
+    @Override
+    public String[] tableTypes() {
+      return new String[] {"TABLE", "PARTITIONED TABLE"};
+    }
+
+    /** Tables with {@code relispartition} (PostgreSQL 10 and newer). */
+    @Override
+    public Set<String> partitions(Connection connection, String schema) {
+      return relationNames(connection, schema, "", "c.relispartition AND ");
+    }
+
+    /** Foreign keys with a parent key ({@code conparentid}, PostgreSQL 11 and newer). */
+    @Override
+    public Set<String> derivedForeignKeys(Connection connection, String schema, String table) {
+      String namespace = schema == null ? "current_schema()" : "?";
+      Set<String> names = new HashSet<>();
+      for (String[] row : query(connection, "SELECT con.conname FROM pg_constraint con "
+          + "JOIN pg_class rel ON rel.oid = con.conrelid JOIN pg_namespace n "
+          + "ON n.oid = rel.relnamespace WHERE con.contype = 'f' AND con.conparentid <> 0 "
+          + "AND rel.relname = ? AND n.nspname = " + namespace, table, schema)) {
+        names.add(row[0]);
+      }
+      return names;
+    }
+
     /** Objects with an extension dependency ({@code deptype 'e'}) in {@code pg_depend}. */
     @Override
     public Set<String> extensionObjects(Connection connection, String schema) {
+      return relationNames(connection, schema, "JOIN pg_depend d ON d.objid = c.oid AND "
+          + "d.classid = 'pg_class'::regclass AND d.deptype = 'e' ", "");
+    }
+
+    /** Names in {@code pg_class} of a schema, with a join and a condition added. */
+    private static Set<String> relationNames(Connection connection, String schema, String join,
+                                             String condition) {
       String namespace = schema == null ? "current_schema()" : "?";
       Set<String> names = new HashSet<>();
       for (String[] row : query(connection, "SELECT c.relname FROM pg_class c JOIN pg_namespace n "
-          + "ON n.oid = c.relnamespace JOIN pg_depend d ON d.objid = c.oid AND d.classid = "
-          + "'pg_class'::regclass AND d.deptype = 'e' WHERE n.nspname = " + namespace, schema)) {
+          + "ON n.oid = c.relnamespace " + join + "WHERE " + condition + "n.nspname = "
+          + namespace, schema)) {
         names.add(row[0]);
       }
       return names;

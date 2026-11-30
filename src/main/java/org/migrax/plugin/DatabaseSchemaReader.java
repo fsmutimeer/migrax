@@ -73,11 +73,13 @@ public final class DatabaseSchemaReader {
     List<SchemaModel.Table> tables = new ArrayList<>();
     List<String> names = new ArrayList<>();
     Set<String> extension = schemaCatalog.extensionObjects(connection, schema);
-    try (ResultSet result = metadata.getTables(catalog, schema, "%", new String[]{"TABLE"})) {
+    Set<String> partitions = schemaCatalog.partitions(connection, schema);
+    try (ResultSet result = metadata.getTables(catalog, schema, "%", schemaCatalog.tableTypes())) {
       while (result.next()) {
         String name = result.getString("TABLE_NAME");
         String lower = name == null ? "" : name.toLowerCase(java.util.Locale.ROOT);
         if (name == null || inOtherSchema(result, schema) || extension.contains(name)
+            || partitions.contains(name)
             || lower.startsWith("migrax_")
             || lower.equals("flyway_schema_history")
             || lower.equals("databasechangelog") || lower.equals("databasechangeloglock")
@@ -540,6 +542,7 @@ public final class DatabaseSchemaReader {
    * Every object of a type ({@code TABLE} or {@code VIEW}) in the schema, Migrax's own tables
    * included, as the database spells the names. SQLite's internal tables, Oracle's recycle bin
    * and objects that belong to an extension (PostGIS's {@code spatial_ref_sys}) are left out.
+   * Tables include PostgreSQL's partitioned tables, but not their partitions.
    *
    * @param schema the schema, or null for the connection's default
    * @since 0.2.0
@@ -553,10 +556,16 @@ public final class DatabaseSchemaReader {
         : schemaCatalog.catalogFor(connection, schema);
     String resolved = resolveSchema(connection, metadata, schema, () -> schemaCatalog);
     Set<String> extension = schemaCatalog.extensionObjects(connection, resolved);
-    try (ResultSet result = metadata.getTables(catalog, resolved, "%", new String[]{type})) {
+    // Tables include partitioned ones, not their partitions: dropping a table drops them.
+    boolean forTables = "TABLE".equals(type);
+    Set<String> partitions = forTables ? schemaCatalog.partitions(connection, resolved)
+        : Set.of();
+    try (ResultSet result = metadata.getTables(catalog, resolved, "%",
+        forTables ? schemaCatalog.tableTypes() : new String[]{type})) {
       while (result.next()) {
         String name = result.getString("TABLE_NAME");
         if (name != null && !inOtherSchema(result, resolved) && !extension.contains(name)
+            && !partitions.contains(name)
             && !name.toLowerCase(Locale.ROOT).startsWith("sqlite_")
             && !name.startsWith("BIN$")) {
           names.add(name);
@@ -759,9 +768,15 @@ public final class DatabaseSchemaReader {
     Map<String, String> targetTables = new LinkedHashMap<>();
     Map<String, String> onDelete = new LinkedHashMap<>();
     Map<String, String> onUpdate = new LinkedHashMap<>();
+    // PostgreSQL's copies of a key for each partition it points at: the key itself is read.
+    Set<String> derived =
+        schemaCatalog.derivedForeignKeys(metadata.getConnection(), schema, table);
     try (ResultSet result = schemaCatalog.importedKeys(metadata, catalog, schema, table)) {
       while (result.next()) {
         String name = result.getString("FK_NAME");
+        if (name != null && derived.contains(name)) {
+          continue;
+        }
         if (name == null) {
           name = "fk_" + table + "_" + result.getString("FKCOLUMN_NAME");
         }

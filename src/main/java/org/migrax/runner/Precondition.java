@@ -184,7 +184,8 @@ public record Precondition(Check check, String argument, boolean skip) {
       if (column == null) {
         // '_' is a pattern character for the metadata: compare the names found.
         try (ResultSet tables = metadata.getTables(catalog, names[0], names[1],
-            new String[]{"TABLE", "BASE TABLE"})) {
+            // PostgreSQL's driver lists partitioned tables under a type of their own.
+            new String[]{"TABLE", "BASE TABLE", "PARTITIONED TABLE"})) {
           while (tables.next()) {
             if (table.equalsIgnoreCase(tables.getString("TABLE_NAME"))) {
               return true;

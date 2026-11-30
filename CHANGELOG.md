@@ -12,6 +12,14 @@ All notable changes to Migrax are listed here. The format follows
   `fake_for_static_compilation`, an entity only there for EclipseLink's build-time weaving.
 
 ### Fixed
+- PostgreSQL: partitioned tables are read as tables, and their partitions are left out. Before,
+  Migrax didn't see a partitioned table (the driver lists it apart) and read each partition as a
+  table of its own: the first `generate` on an existing database offered to create the table
+  again and to drop the partitions an application adds at run time, `drift` reported them, and
+  `clean` missed the partitioned table. Its comments are read too, `-- migrax:require
+  table-exists` and `table-missing` see it, and a foreign key that points at it is read once,
+  without the copies PostgreSQL keeps for each partition.
+  Found on ThingsBoard (`audit_log`, `notification` and five more).
 - OpenJPA: a relation to a `TABLE_PER_CLASS` hierarchy gets one foreign key, to the root table,
   as OpenJPA creates it. Before, Migrax wrote one per table of the hierarchy, all with the same
   name, so `migrate` failed ("constraint already exists") and `check` then reported changes.
