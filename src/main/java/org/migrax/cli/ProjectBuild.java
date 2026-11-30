@@ -11,9 +11,11 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
@@ -31,20 +33,22 @@ final class ProjectBuild {
   static final String BUILD_STAMP_FILE = "build.stamp";
 
   private static final List<String> MAVEN_BUILD_FILES = List.of("pom.xml");
+  private static final java.util.regex.Pattern CMD_SPECIAL =
+      java.util.regex.Pattern.compile("[&|<>^(),;]");
   /**
    * Properties maven-dependency-plugin's build-classpath reads to leave dependencies out.
    * Cleared as user properties, they also win over a POM property of the same name for every
    * plugin in that run (it compiles too); these names are specific enough. Not classifier: a
    * common name, and only with one does the plugin read type.
    */
-  private static final List<String> DEPENDENCY_FILTERS = List.of("includeScope", "excludeScope",
+  private static final List<String> DEPENDENCY_FILTERS = List.of("excludeScope",
       "includeGroupIds", "excludeGroupIds", "includeArtifactIds", "excludeArtifactIds",
       "includeClassifiers", "excludeClassifiers", "includeTypes", "excludeTypes");
   /**
    * Changes when the Maven command changes what it resolves, so classpaths cached by an older
-   * Migrax are resolved again once (2: the filters above are cleared).
+   * Migrax are resolved again once (2: the filters above are cleared; 3: no test scope).
    */
-  private static final String MAVEN_CLASSPATH_VERSION = "maven-classpath-2";
+  private static final String MAVEN_CLASSPATH_VERSION = "maven-classpath-3";
   private static final List<String> GRADLE_BUILD_FILES = List.of(
       "build.gradle", "build.gradle.kts", "settings.gradle", "settings.gradle.kts",
       "gradle.properties", "gradle/libs.versions.toml");
@@ -56,7 +60,8 @@ final class ProjectBuild {
   private static final String IGNORE_HEADER =
       "# Machine-local Migrax cache files. Keep snapshot.json under version control.";
   private static final List<String> IGNORED = List.of(
-      "classpath.txt", "classpath.txt.new", "classpath.hash", "build.stamp",
+      "classpath.txt", "classpath.txt.new", "classpath.txt.runtime.new", "classpath.hash",
+      "build.stamp",
       "migrax-classpath.gradle", QuickCompile.SOURCES_FILE, QuickCompile.STAMP_FILE,
       QuickCompile.CLASSES_DIRECTORY + "/",
       QuickCompile.TEMPORARY_DIRECTORY + "/");
@@ -159,10 +164,31 @@ final class ProjectBuild {
     // Write to a temporary file so a failed build keeps the last good cached classpath.
     Path freshClasspath = state.resolve(CLASSPATH_FILE + ".new");
     Files.deleteIfExists(freshClasspath);
-    List<String> command = tool == Tool.MAVEN
-        ? mavenCommand(!classesCurrent, freshClasspath)
-        : gradleCommand(!classesCurrent, freshClasspath, state);
-    run(command, toolName);
+    if (tool == Tool.MAVEN) {
+      // Two scopes, as the plugin can't leave out only test: compile (with provided, the API
+      // jars entities need, such as jakarta.persistence in Jakarta EE apps) and runtime (the
+      // JDBC driver). Test dependencies stay out of the process that migrates.
+      Path runtimeClasspath = state.resolve(CLASSPATH_FILE + ".runtime.new");
+      Files.deleteIfExists(runtimeClasspath);
+      try {
+        run(mavenCommand(!classesCurrent, "compile", freshClasspath), toolName);
+        run(mavenCommand(false, "runtime", runtimeClasspath), toolName);
+        // Compile scope first, then what only runtime adds; the check below reports a run
+        // that wrote nothing.
+        if (Files.isRegularFile(freshClasspath)) {
+          Set<Path> merged = new LinkedHashSet<>(readClasspath(freshClasspath));
+          if (Files.isRegularFile(runtimeClasspath)) {
+            merged.addAll(readClasspath(runtimeClasspath));
+          }
+          Files.writeString(freshClasspath, String.join(File.pathSeparator,
+              merged.stream().map(Path::toString).toList()), StandardCharsets.UTF_8);
+        }
+      } finally {
+        Files.deleteIfExists(runtimeClasspath);
+      }
+    } else {
+      run(gradleCommand(!classesCurrent, freshClasspath, state), toolName);
+    }
 
     if (!Files.isRegularFile(freshClasspath)) {
       throw new IOException(toolName + " finished but did not write the dependency classpath to "
@@ -235,7 +261,8 @@ final class ProjectBuild {
     return entries;
   }
 
-  private List<String> mavenCommand(boolean compile, Path classpathFile) throws IOException {
+  private List<String> mavenCommand(boolean compile, String scope, Path classpathFile)
+      throws IOException {
     List<String> command = new ArrayList<>();
     command.add(executable("mvnw", "mvn"));
     command.add("-q");
@@ -244,11 +271,11 @@ final class ProjectBuild {
       command.add("compile");
     }
     command.add("dependency:build-classpath");
-    command.add("-Dmdep.outputFile=" + classpathFile.toAbsolutePath());
-    // Every scope: provided holds API jars the entities need (jakarta.persistence in Jakarta EE
-    // apps), runtime the JDBC driver. The filters read plain property names, and a project may
-    // define one for another tool (hawkBit's excludeGroupIds=org.eclipse for its license
-    // check dropped its own modules and EclipseLink), so each is cleared.
+    command.add("-Dmdep.outputFile=" + fromRoot(classpathFile));
+    command.add("-DincludeScope=" + scope);
+    // The filters read plain property names, and a project may define one for another tool
+    // (hawkBit's excludeGroupIds=org.eclipse for its license check dropped its own modules and
+    // EclipseLink), so each is cleared.
     for (String filter : DEPENDENCY_FILTERS) {
       command.add("-D" + filter + "=");
     }
@@ -262,15 +289,19 @@ final class ProjectBuild {
       throws IOException {
     Path initScript = state.resolve("migrax-classpath.gradle");
     Files.writeString(initScript, """
-        // Written by Migrax: writes the main runtime classpath of the project at -Dmigrax.root.
+        // Written by Migrax: writes the main runtime classpath of the project in the folder
+        // Gradle was started in to -Dmigrax.output (relative to that folder).
         allprojects { p ->
-          def target = new File(System.getProperty('migrax.root')).canonicalFile
-          if (p.projectDir.canonicalFile == target) {
+          def start = gradle.startParameter.currentDir.canonicalFile
+          if (p.projectDir.canonicalFile == start) {
             p.tasks.register('migraxClasspath') {
               doLast {
                 def files = p.sourceSets.main.runtimeClasspath.files.collect { it.absolutePath }
-                new File(System.getProperty('migrax.output')).text =
-                    files.join(File.pathSeparator)
+                def output = new File(System.getProperty('migrax.output'))
+                if (!output.absolute) {
+                  output = new File(start, output.path)
+                }
+                output.text = files.join(File.pathSeparator)
               }
             }
           }
@@ -281,14 +312,23 @@ final class ProjectBuild {
     command.add("-q");
     command.add("--console=plain");
     command.add("-I");
-    command.add(initScript.toAbsolutePath().toString());
-    command.add("-Dmigrax.root=" + root.toAbsolutePath());
-    command.add("-Dmigrax.output=" + classpathFile.toAbsolutePath());
+    command.add(fromRoot(initScript));
+    command.add("-Dmigrax.output=" + fromRoot(classpathFile));
     if (compile) {
       command.add("classes");
     }
     command.add("migraxClasspath");
     return command;
+  }
+
+  /**
+   * A file of Migrax's own, relative to the project folder the build runs in: no folder name
+   * of the user reaches the build's command line (cmd.exe runs on {@code R&D} as two commands).
+   */
+  private String fromRoot(Path file) {
+    Path base = root.toAbsolutePath().normalize();
+    Path target = file.toAbsolutePath().normalize();
+    return target.startsWith(base) ? base.relativize(target).toString() : target.toString();
   }
 
   /** Prefers the project's wrapper script, then the tool on PATH. */
@@ -421,7 +461,7 @@ final class ProjectBuild {
   }
 
   private void run(List<String> command, String toolName) throws IOException {
-    ProcessBuilder builder = new ProcessBuilder(command)
+    ProcessBuilder builder = new ProcessBuilder(forCmd(command, isWindows()))
         .directory(root.toFile())
         .redirectErrorStream(true);
     Process process;
@@ -518,6 +558,26 @@ final class ProjectBuild {
     } catch (java.security.NoSuchAlgorithmException e) {
       throw new IllegalStateException("SHA-256 is unavailable.", e);
     }
+  }
+
+  /**
+   * On Windows a .cmd or .bat file runs through cmd.exe, which reads its whole command line:
+   * outside quotes, {@code & | < > ^ ( )} and the separators {@code , ;} split it, so a wrapper
+   * in a folder such as {@code R&D} ran the rest as a command. Such parts are quoted; Java
+   * passes a quoted part as it is. cmd.exe still expands {@code %NAME%} inside quotes, but that
+   * can't end the quotes: a folder name can't hold {@code "}.
+   */
+  static List<String> forCmd(List<String> command, boolean windows) {
+    String program = command.get(0).toLowerCase(Locale.ROOT);
+    if (!windows || !(program.endsWith(".cmd") || program.endsWith(".bat"))) {
+      return command;
+    }
+    List<String> quoted = new ArrayList<>();
+    for (String part : command) {
+      quoted.add(part.indexOf('"') < 0 && CMD_SPECIAL.matcher(part).find()
+          ? '"' + part + '"' : part);
+    }
+    return quoted;
   }
 
   private static boolean isWindows() {

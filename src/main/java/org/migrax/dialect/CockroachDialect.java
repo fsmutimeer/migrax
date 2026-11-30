@@ -55,6 +55,11 @@ public final class CockroachDialect extends PostgresDialect {
       }
 
       @Override
+      public Map<String, String> partitionsElsewhere(Connection connection, String schema) {
+        return Map.of();
+      }
+
+      @Override
       public Map<String, IndexDefinition> indexDefinitions(Connection connection,
           String schema, String table) {
         return Map.of();

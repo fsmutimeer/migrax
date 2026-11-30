@@ -56,7 +56,8 @@ looks missing to Migrax.
 columns, keys, indexes and comments, and `-- migrax:require table-exists` finds it. Its
 partitions are not read: they are part of the table, and your application or the database adds
 and removes them as data comes and goes, so `generate` never offers to drop one. `clean` drops
-the partitioned table, and its partitions with it. Migrax doesn't write the partitioning itself:
+the partitioned table, and its partitions with it; on PostgreSQL 12 and newer it lists those
+that live in another schema, because they go too. Migrax doesn't write the partitioning itself:
 a database built from your migrations gets an ordinary table, so keep `PARTITION BY` in a
 migration of your own.
 

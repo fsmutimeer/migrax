@@ -64,8 +64,9 @@ with a SHA-256 checksum of the file. Failed attempts are recorded in `migrax_fai
 ## What `generate` does
 
 1. Compiles the project if sources changed, and asks Maven or Gradle (preferring `./mvnw` /
-   `./gradlew`) for the runtime classpath. The classpath is cached in `.migrax/classpath.txt`
-   and refreshed when the build file changes.
+   `./gradlew`) for the runtime classpath. With Maven that is the compile, provided and runtime
+   dependencies, never test ones: the JDBC driver must be a runtime (or compile) dependency.
+   The classpath is cached in `.migrax/classpath.txt` and refreshed when the build file changes.
 2. Reads the entities into a schema model.
 3. Compares it with the snapshot and works out the operations: create and drop tables, add,
    drop, rename and alter columns, keys, indexes, unique constraints, check constraints,

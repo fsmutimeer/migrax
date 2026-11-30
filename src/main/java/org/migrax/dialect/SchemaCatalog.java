@@ -278,6 +278,19 @@ public class SchemaCatalog {
   }
 
   /**
+   * Partitions of the schema's tables that live in another schema, as {@code schema.name},
+   * each with the table it belongs to. Dropping the table drops them too. None by default.
+   *
+   * @param connection the connection
+   * @param schema the schema, or null for the connection's default
+   * @return partition to its table, sorted; empty when there are none or they can't be read
+   * @since 0.20.0
+   */
+  public Map<String, String> partitionsElsewhere(Connection connection, String schema) {
+    return Map.of();
+  }
+
+  /**
    * The sequences in a schema, as the database spells their names. The default asks the
    * standard {@code information_schema.sequences} view.
    *
