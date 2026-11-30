@@ -72,6 +72,7 @@ class DatabaseEngineIT {
       new Check("schemas", DatabaseEngineIT::exerciseSchemas),
       new Check("clean schema name", DatabaseEngineIT::exerciseCleanSchemaName),
       new Check("extension objects", DatabaseEngineIT::exerciseExtensionObjects),
+      new Check("partitioned tables", DatabaseEngineIT::exercisePartitionedTables),
       new Check("schema file", DatabaseEngineIT::exerciseSchemaFile),
       new Check("PostgreSQL table lock timeout", DatabaseEngineIT::exerciseTableLockTimeout));
 
@@ -1252,6 +1253,86 @@ class DatabaseEngineIT {
       try (Connection connection = database.connect();
            Statement statement = connection.createStatement()) {
         statement.execute("DROP SCHEMA IF EXISTS ext_probe CASCADE");
+      }
+    }
+  }
+
+  /**
+   * PostgreSQL: a partitioned table is read as a table (the driver lists it as PARTITIONED
+   * TABLE), its partitions are not (ThingsBoard's audit_log and its daily partitions), and
+   * clean drops it with them. Also its comments, a foreign key that points at it and the
+   * table-missing precondition.
+   */
+  private static void exercisePartitionedTables(Database database) throws Exception {
+    try (Connection connection = database.connect()) {
+      String id = org.migrax.dialect.Dialects.forConnection(connection).orElseThrow().id();
+      if (!id.equals("postgresql") && !id.equals("yugabytedb")) {
+        return;
+      }
+    }
+    try {
+      try (Connection connection = database.connect();
+           Statement statement = connection.createStatement()) {
+        statement.execute("CREATE SCHEMA part_probe");
+        statement.execute("CREATE TABLE part_probe.events (id BIGINT, created BIGINT, "
+            + "note VARCHAR(50), PRIMARY KEY (id, created)) PARTITION BY RANGE (created)");
+        statement.execute("CREATE TABLE part_probe.events_1 PARTITION OF part_probe.events "
+            + "FOR VALUES FROM (0) TO (100)");
+        statement.execute("CREATE TABLE part_probe.events_2 PARTITION OF part_probe.events "
+            + "FOR VALUES FROM (100) TO (200)");
+        statement.execute("COMMENT ON TABLE part_probe.events IS 'All events'");
+        statement.execute("COMMENT ON COLUMN part_probe.events.note IS 'Free text'");
+        // YugabyteDB 2024.2 can't point a foreign key at a partitioned table yet.
+        boolean keyToPartitioned = true;
+        try {
+          statement.execute("CREATE TABLE part_probe.plain (id INT PRIMARY KEY, event_id BIGINT, "
+              + "event_created BIGINT, CONSTRAINT fk_plain_event FOREIGN KEY (event_id, "
+              + "event_created) REFERENCES part_probe.events (id, created))");
+        } catch (SQLException e) {
+          if (!String.valueOf(e.getMessage()).contains("cannot reference partitioned table")) {
+            throw e;
+          }
+          keyToPartitioned = false;
+          statement.execute("CREATE TABLE part_probe.plain (id INT PRIMARY KEY, "
+              + "event_id BIGINT, event_created BIGINT)");
+        }
+        org.migrax.model.SchemaModel model =
+            org.migrax.plugin.DatabaseSchemaReader.read(connection, "part_probe", false);
+        assertEquals(List.of("events", "plain"), model.tables().stream()
+            .map(org.migrax.model.SchemaModel.Table::name).sorted().toList());
+        org.migrax.model.SchemaModel.Table events = model.table("events");
+        assertEquals(List.of("created", "id", "note"), events.columns().stream()
+            .map(org.migrax.model.SchemaModel.Column::name).sorted().toList());
+        assertEquals(List.of("id", "created"), events.primaryKey().columns());
+        assertEquals("All events", events.comment());
+        assertEquals("Free text", events.column("note").comment());
+        // PostgreSQL keeps a copy of the key for each partition it points at.
+        assertEquals(!keyToPartitioned ? List.of() : List.of(new org.migrax.model.SchemaModel.ForeignKey("fk_plain_event",
+            List.of("event_id", "event_created"), "events", List.of("id", "created"), null,
+            null)), model.table("plain").foreignKeys().stream().map(key ->
+            new org.migrax.model.SchemaModel.ForeignKey(key.name(), key.columns(),
+                key.referencedTable(), key.referencedColumns(), null, null)).toList());
+        // A guarded migration sees the partitioned table: its CREATE TABLE is skipped.
+        connection.setSchema("part_probe");
+        new org.migrax.runner.MigrationRunner().migrateAll(connection, List.of(
+            org.migrax.runner.Migration.ofSql("0001_events.sql",
+                "-- migrax:require table-missing part_probe.events else skip\n"
+                    + "CREATE TABLE part_probe.events (id INT);")),
+            org.migrax.runner.MigrationRunner.Options.defaults());
+        // objectNames lists Migrax's own tables too, made by the migration above.
+        assertEquals(List.of("events", "plain"), org.migrax.plugin.DatabaseSchemaReader
+            .objectNames(connection, "part_probe", "TABLE").stream()
+            .filter(name -> !name.startsWith("migrax_")).sorted().toList());
+      }
+      assertEquals(0, cleanSchema(database, "part_probe"));
+      try (Connection connection = database.connect()) {
+        assertEquals(List.of(), org.migrax.plugin.DatabaseSchemaReader.objectNames(connection,
+            "part_probe", "TABLE"));
+      }
+    } finally {
+      try (Connection connection = database.connect();
+           Statement statement = connection.createStatement()) {
+        statement.execute("DROP SCHEMA IF EXISTS part_probe CASCADE");
       }
     }
   }

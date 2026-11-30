@@ -52,6 +52,14 @@ the pooler.
 `generate` never offers to drop them and `clean` keeps them. An entity mapped onto such a table
 looks missing to Migrax.
 
+**Partitioned tables.** A PostgreSQL partitioned table is read like any other table, with its
+columns, keys, indexes and comments, and `-- migrax:require table-exists` finds it. Its
+partitions are not read: they are part of the table, and your application or the database adds
+and removes them as data comes and goes, so `generate` never offers to drop one. `clean` drops
+the partitioned table, and its partitions with it. Migrax doesn't write the partitioning itself:
+a database built from your migrations gets an ordinary table, so keep `PARTITION BY` in a
+migration of your own.
+
 **Vitess and PlanetScale.** Vitess doesn't accept triggers, and `generate --zero-downtime` uses
 triggers to keep the old and new columns in sync. Every other command works as on MySQL.
 

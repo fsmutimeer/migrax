@@ -42,6 +42,8 @@ class DialectCapabilitiesTest {
   @Test
   void factsPerDatabase() {
     assertDialects("backslashEscapes", Dialect::backslashEscapes, "mysql", "mariadb", "tidb");
+    assertDialects("partitionedTableType", d -> List.of(d.schemaCatalog().tableTypes())
+        .contains("PARTITIONED TABLE"), "postgresql", "cockroachdb", "yugabytedb");
     assertDialects("dumpsHavePsqlCommands", Dialect::dumpsHavePsqlCommands,
         "postgresql", "cockroachdb", "yugabytedb");
     assertDialects("keepsComments", d -> !d.keepsComments(), "sqlite", "derby");

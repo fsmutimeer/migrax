@@ -241,6 +241,43 @@ public class SchemaCatalog {
   }
 
   /**
+   * The JDBC table types that are tables of a schema. {@code TABLE} by default; PostgreSQL's
+   * driver lists partitioned tables under a type of their own.
+   *
+   * @return the types, for {@link java.sql.DatabaseMetaData#getTables}
+   */
+  public String[] tableTypes() {
+    return new String[] {"TABLE"};
+  }
+
+  /**
+   * The tables of a schema that are partitions of another table, as the database spells their
+   * names. They are part of their parent, which is the table Migrax reads and changes; the
+   * database adds and removes partitions as data comes and goes. None by default.
+   *
+   * @param connection the connection
+   * @param schema the schema, or null for the connection's default
+   * @return the names; empty when there are none or they can't be read
+   */
+  public Set<String> partitions(Connection connection, String schema) {
+    return Set.of();
+  }
+
+  /**
+   * The foreign keys of a table that the database derived from another of its keys, by name:
+   * PostgreSQL keeps a copy of a key for each partition of the table it points at. They come
+   * and go with that key and the partitions. None by default.
+   *
+   * @param connection the connection
+   * @param schema the schema, or null for the connection's default
+   * @param table the table, as the database spells its name
+   * @return the names; empty when there are none or they can't be read
+   */
+  public Set<String> derivedForeignKeys(Connection connection, String schema, String table) {
+    return Set.of();
+  }
+
+  /**
    * The sequences in a schema, as the database spells their names. The default asks the
    * standard {@code information_schema.sequences} view.
    *

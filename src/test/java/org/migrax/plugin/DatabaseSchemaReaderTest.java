@@ -324,6 +324,18 @@ class DatabaseSchemaReaderTest {
     }
   }
 
+  @Test
+  void partitionsAreEmptyWhereThereAreNone() throws Exception {
+    // H2 has no partitions: PostgreSQL's query fails there and gives none, quietly.
+    try (var connection = DriverManager.getConnection("jdbc:h2:mem:partitions")) {
+      for (String name : Dialects.NAMES) {
+        assertEquals(Set.of(), catalog(name).partitions(connection, "PUBLIC"), name);
+        assertEquals(Set.of(), catalog(name).partitions(connection, null), name);
+        assertEquals(Set.of(), catalog(name).derivedForeignKeys(connection, null, "T"), name);
+      }
+    }
+  }
+
   private static SchemaCatalog catalog(String dialect) {
     return Dialects.byName(dialect).schemaCatalog();
   }
