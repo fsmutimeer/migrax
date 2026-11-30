@@ -6,7 +6,20 @@ All notable changes to Migrax are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `migrax.exclude-tables` (`MIGRAX_EXCLUDE_TABLES`): tables an entity maps that should never
+  exist, left out with the foreign keys that point at them. For example hawkBit's
+  `fake_for_static_compilation`, an entity only there for EclipseLink's build-time weaving.
+
 ### Fixed
+- OpenJPA: a relation to a `TABLE_PER_CLASS` hierarchy gets one foreign key, to the root table,
+  as OpenJPA creates it. Before, Migrax wrote one per table of the hierarchy, all with the same
+  name, so `migrate` failed ("constraint already exists") and `check` then reported changes.
+  Found on Apache Syncope.
+- The command line resolves a Maven project's classpath with every dependency, also when the
+  project defines a property maven-dependency-plugin reads as a filter, such as
+  `excludeGroupIds`. Before, Eclipse hawkBit's `excludeGroupIds=org.eclipse` (for its license
+  check) left out its own modules and EclipseLink, and `plan` stopped with "could not be loaded".
 - Maven plugin goals that don't compile the project, such as `migrax:migrate`,
   `migrax:status` and `migrax:lint`, work in a project that hasn't been compiled yet. Before,
   they stopped with "Configured runtime classpath entry does not exist" for `target/classes`.

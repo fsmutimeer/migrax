@@ -325,6 +325,10 @@ public final class Migrax {
     if (enumChecks != null) {
       readerSettings.put("migrax.enum-checks", enumChecks.trim());
     }
+    String excluded = ProjectDatabaseConfig.migraxSetting(config, "exclude-tables");
+    if (excluded != null) {
+      readerSettings.put(ModelExtractor.EXCLUDE_TABLES, excluded.trim());
+    }
     List<String> problems = new ArrayList<>();
     try (Connection connection = connect()) {
       String product = connection.getMetaData().getDatabaseProductName();

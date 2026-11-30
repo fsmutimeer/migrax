@@ -178,6 +178,11 @@ public final class OpenJpaSchemaReader {
     List<SchemaModel.ForeignKey> keys = new ArrayList<>();
     for (ForeignKey key : table.getForeignKeys()) {
       List<String> source = names(key.getColumns());
+      // A relation to a TABLE_PER_CLASS hierarchy has a key to each table of it. OpenJPA's
+      // schema tool creates only the first, to the root table, and so does Migrax.
+      if (keys.stream().anyMatch(existing -> existing.columns().equals(source))) {
+        continue;
+      }
       // OpenJPA leaves its foreign keys unnamed: they get fk_<table>_<column>.
       String name = key.getIdentifier() != null && key.getIdentifier().getName() != null
           ? identifier(key.getIdentifier().getName())

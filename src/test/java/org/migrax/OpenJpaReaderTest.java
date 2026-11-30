@@ -15,9 +15,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** OpenJPA's own mapping of the test entities, read without a database. */
 class OpenJpaReaderTest {
   private static ModelExtractor.Result read(String dialect) throws Exception {
-    return ModelExtractor.extract(Thread.currentThread().getContextClassLoader(),
-        "org.migrax.hibernate.fixtures", NamingStrategy.JPA, Dialects.byName(dialect), Map.of(),
-        ModelExtractor.Mode.OPENJPA);
+    return read("org.migrax.hibernate.fixtures", dialect);
+  }
+
+  private static ModelExtractor.Result read(String fixtures, String dialect) throws Exception {
+    return ModelExtractor.extract(Thread.currentThread().getContextClassLoader(), fixtures,
+        NamingStrategy.JPA, Dialects.byName(dialect), Map.of(), ModelExtractor.Mode.OPENJPA);
   }
 
   @Test
@@ -38,6 +41,17 @@ class OpenJpaReaderTest {
 
     // A plain @GeneratedValue: OpenJPA's sequence table, whose row OpenJPA adds itself.
     assertNotNull(model.table("openjpa_sequence_table"), model.tables().toString());
+  }
+
+  @Test
+  void keepsOneForeignKeyForARelationToATablePerClassHierarchy() throws Exception {
+    SchemaModel model = read("org.migrax.openjpa.fixtures", "postgresql").model();
+    SchemaModel.Table run = model.table("jobrun");
+    assertNotNull(run, model.tables().toString());
+    // OpenJPA's mapping has a key to job, importjob and exportjob; its schema tool creates
+    // only the one to the root table. Three keys of one name made migrate fail.
+    assertEquals(1, run.foreignKeys().size(), run.foreignKeys().toString());
+    assertEquals("job", run.foreignKeys().get(0).referencedTable());
   }
 
   @Test

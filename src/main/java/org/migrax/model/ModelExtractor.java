@@ -6,9 +6,13 @@ import org.migrax.util.Log;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.function.Predicate;
 
 /**
  * Reads the entity model of an application.
@@ -20,6 +24,11 @@ import java.util.Map;
  * @since 0.1.0
  */
 public final class ModelExtractor {
+  /**
+   * The reader setting naming tables the entities map that Migrax leaves out, comma-separated
+   * (since 0.20.0).
+   */
+  public static final String EXCLUDE_TABLES = "migrax.exclude-tables";
   private static final String ADAPTER_PACKAGE = "org.migrax.orm.";
   private static final String READER = "org.migrax.orm.HibernateSchemaReader";
   /** Hibernate 4 builds its mapping with Configuration, not Metadata. */
@@ -100,10 +109,56 @@ public final class ModelExtractor {
    * Reads the entities under {@code basePackage}.
    *
    * @param loader class loader with the application classes and dependencies
-   * @param hibernateSettings Hibernate settings from the application configuration
+   * @param hibernateSettings Hibernate settings from the application configuration, and
+   *     Migrax's own reader settings ({@code migrax.enum-checks}, {@link #EXCLUDE_TABLES})
    */
   public static Result extract(ClassLoader loader, String basePackage, NamingStrategy naming,
                                Dialect dialect, Map<String, String> hibernateSettings, Mode mode)
+      throws Exception {
+    return excludeTables(read(loader, basePackage, naming, dialect, hibernateSettings, mode),
+        hibernateSettings == null ? null : hibernateSettings.get(EXCLUDE_TABLES));
+  }
+
+  /**
+   * Leaves out the tables named in {@code setting} (comma-separated, any case), and the foreign
+   * keys that point at them: tables an entity maps that should never exist, such as hawkBit's
+   * fake_for_static_compilation, an entity only there for EclipseLink's weaving.
+   */
+  static Result excludeTables(Result result, String setting) {
+    if (setting == null || setting.isBlank()) {
+      return result;
+    }
+    Set<String> excluded = new HashSet<>();
+    for (String name : setting.split(",")) {
+      if (!name.isBlank()) {
+        excluded.add(name.trim().toLowerCase(Locale.ROOT));
+      }
+    }
+    Predicate<String> isExcluded = name -> name != null
+        && excluded.contains(name.toLowerCase(Locale.ROOT));
+    List<SchemaModel.Table> tables = new ArrayList<>();
+    for (SchemaModel.Table table : result.model().tables()) {
+      if (isExcluded.test(table.name())) {
+        continue;
+      }
+      List<SchemaModel.ForeignKey> keys = table.foreignKeys().stream()
+          .filter(key -> !isExcluded.test(key.referencedTable())).toList();
+      tables.add(keys.size() == table.foreignKeys().size() ? table
+          : new SchemaModel.Table(table.name(), table.columns(), table.primaryKey(),
+              table.indexes(), keys, table.checks(), table.comment()));
+    }
+    Map<String, String> entities = new LinkedHashMap<>();
+    result.entities().forEach((name, entity) -> {
+      if (!isExcluded.test(name)) {
+        entities.put(name, entity);
+      }
+    });
+    return new Result(new SchemaModel(tables, result.model().sequences()), result.source(),
+        entities);
+  }
+
+  private static Result read(ClassLoader loader, String basePackage, NamingStrategy naming,
+                             Dialect dialect, Map<String, String> hibernateSettings, Mode mode)
       throws Exception {
     Thread thread = Thread.currentThread();
     ClassLoader previous = thread.getContextClassLoader();

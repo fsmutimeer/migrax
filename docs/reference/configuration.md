@@ -60,6 +60,7 @@ in values are resolved from the environment.
 | Empty database to read the schema file in | `--scratch-url`, `MIGRAX_SCRATCH_URL`, `migrax.scratch-url` | a throwaway one (Docker for server databases) |
 | Docker image for that throwaway database | `MIGRAX_SCRATCH_IMAGE`, `migrax.scratch-image` | as for `verify` |
 | Check constraints for enum columns | `MIGRAX_ENUM_CHECKS`, `migrax.enum-checks` (`true` / `false`) | `false` ([details](../guides/changing-entities.md#enum-columns)) |
+| Tables an entity maps that Migrax leaves out (comma-separated) | `MIGRAX_EXCLUDE_TABLES`, `migrax.exclude-tables` | none ([details](../guides/changing-entities.md#tables-that-should-not-exist)) |
 | Compile edited Java files without Maven or Gradle | `MIGRAX_QUICK_COMPILE`, `-Dmigrax.quick-compile` (`true` / `false`) | `true` ([details](#the-migrax-folder)) |
 | SQL dialect | `--dialect` | from the database URL |
 | Java migration package | `--java-package`, `migrax.java-package` | `db.migration` |

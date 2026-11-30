@@ -117,6 +117,23 @@ them, set `migrax.enum-checks=true` (or `MIGRAX_ENUM_CHECKS=true`).
     writes the ones your entities already have. If you added them before with a hand-written
     migration, edit the generated file and remove those statements before it runs.
 
+## Tables that should not exist
+
+Some projects have an entity that is never meant to have a table, for example one that only
+exists so a build tool has a class to work on. `generate` would create its table. Name such
+tables in `migrax.exclude-tables` (or `MIGRAX_EXCLUDE_TABLES`), separated by commas:
+
+```properties title="migrax.properties"
+migrax.exclude-tables=fake_for_static_compilation
+```
+
+Migrax then leaves those tables out everywhere it reads the entities (`generate`, `check`,
+`plan`, `drift --entities`, `@MigraxTest`), together with foreign keys that point at them. Use
+the table name as `plan` shows it; case doesn't matter. Only the named tables are left out:
+name the entity's join and collection tables too, and a sequence only that entity uses stays.
+A table that is already in `.migrax/snapshot.json` is dropped by the next `generate` once you
+list it, like any table whose entity is gone.
+
 ## Drops and narrowing changes
 
 Dropping a table or column, or making a column smaller, deletes data. Migrax refuses until you
