@@ -24,7 +24,7 @@ plus the fixes in this section. The main changes since 0.19.0:
   PostgreSQL partitioned tables, and `migrax.exclude-tables` for tables that should never exist.
 - Security: on Windows a project folder name can no longer run as a command, the command line
   leaves test dependencies out of the process that migrates, and SQL parts of indexes and keys
-  are checked before they reach a migration (MXE120).
+  get basic checks before they reach a migration (MXE120).
 
 ### Security
 - On Windows, a project folder whose name holds `&` (or another character cmd.exe reads as a
@@ -35,11 +35,12 @@ plus the fixes in this section. The main changes since 0.19.0:
   the like) into the process that migrates: it reads the compile, provided and runtime scopes.
   Before, every scope was included. If your JDBC driver is only a test dependency, make it a
   runtime one, or pass it with `--classpath` or the drivers folder (`MIGRAX_DRIVERS`).
-- Index conditions, key options and methods, and foreign key actions are checked before they
-  go into SQL, wherever they come from (`.migrax/snapshot.json`, the entities, the schema file,
-  the database): a `;`, `--` or `/*` outside quotes, a method that isn't a name or an unknown
-  action stops with MXE120 instead of reaching the generated migration. Check expressions and
-  column defaults are SQL you write and are not checked.
+- Index conditions, key options and methods, and foreign key actions get basic checks before
+  they go into SQL, wherever they come from (`.migrax/snapshot.json`, the entities, the schema
+  file, the database): a `;`, `--` or `/*` outside plain quotes, a method that isn't a name or
+  an unknown action stops with MXE120. These checks catch mistakes, not every way to write SQL:
+  like check expressions and column defaults, these parts are SQL of your project, so review
+  changes to `.migrax/snapshot.json` as you review migration files.
 
 ### Fixed
 - PostgreSQL: an index on a column whose name holds a double quote (`we"ird`) is read back
