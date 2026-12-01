@@ -189,6 +189,12 @@ public final class HsqldbDialect extends AbstractDialect {
   @Override
   public SchemaCatalog schemaCatalog() {
     return new SchemaCatalog() {
+      /** HSQLDB backs every foreign key with an index named like the key. */
+      @Override
+      public boolean indexesForeignKeys() {
+        return true;
+      }
+
       @Override
       public void readChecksAndComments(Connection connection, String catalog, String owner,
                                         List<String> tables, Details details) {

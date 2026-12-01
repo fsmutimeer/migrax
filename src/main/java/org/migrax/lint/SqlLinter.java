@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -54,6 +55,13 @@ public final class SqlLinter {
   private static final Pattern ENDS_WITH_END = Pattern.compile("(?is).*\\bEND(?:\\s+\\w+)?\\s*;?\\s*");
   private static final Pattern DOLLAR_QUOTED = Pattern.compile("(?s)\\$(\\w*)\\$.*?\\$\\1\\$");
   private static final Pattern STRING = Pattern.compile("'(?:[^']|'')*'");
+  /** A word after a column name or TYPE: where a column's type stands (MX022). */
+  private static final Pattern NAME_AND_WORD = Pattern.compile(
+      "([A-Za-z_][\\w$]*|\"[^\"]+\"|`[^`]+`)\\s+([A-Za-z]+)\\b");
+  /** Words after which the next word is a name, not a type. */
+  private static final Set<String> BEFORE_A_NAME = Set.of("table", "column", "constraint",
+      "index", "references", "on", "to", "exists", "key", "add", "drop", "rename", "alter",
+      "only", "of", "like", "inherits");
   /**
    * A string or a quoted name: their spaces and line breaks are part of them. Safe SQL is only
    * written for PostgreSQL, where names are quoted with ".
@@ -171,6 +179,8 @@ public final class SqlLinter {
     boolean alterColumnType = database != null && database.changesTypesWithAlterColumn();
     boolean onlineIndexes = database != null && database.hasOnlineIndexOption();
     boolean throughNewColumn = database != null && database.changesTypesThroughNewColumn();
+    Map<String, String> missingTypes = database == null ? Map.of()
+        : database.missingColumnTypes();
     boolean transactional = !SqlScript.hasDirective(sql, "no-transaction");
     Set<String> fileIgnores = codes(IGNORE_FILE, sql);
     Set<String> createdTables = new HashSet<>();
@@ -252,6 +262,17 @@ public final class SqlLinter {
             "Remove it: Migrax commits the migration once all of it succeeded. For statements "
                 + "that cannot run in a transaction, add a '-- migrax:no-transaction' line "
                 + "instead."));
+      }
+      String missing = missingTypes.isEmpty() || ignores.contains("MX022")
+          || !(upper.startsWith("CREATE TABLE ") || upper.startsWith("ALTER TABLE ")) ? null
+          : missingType(text, missingTypes);
+      if (missing != null) {
+        findings.add(finding("MX022", Severity.WARNING, file, number, text,
+            "The database has no column type " + missing + ", so this migration fails when "
+                + "it runs. It usually comes from an entity's columnDefinition written for "
+                + "another database.",
+            "Use " + missingTypes.get(missing) + " instead, here and in the entity's "
+                + "columnDefinition."));
       }
       Matcher create = CREATE_TABLE.matcher(text);
       if (create.find()) {
@@ -427,6 +448,24 @@ public final class SqlLinter {
           f.message(), f.fix(), line, f.safeSql()));
     }
     return located;
+  }
+
+  /**
+   * The first column type in a table statement that the database doesn't have (MX022), in
+   * lower case, or null. Text in quotes is left out.
+   */
+  private static String missingType(String text, Map<String, String> missingTypes) {
+    Matcher pair = NAME_AND_WORD.matcher(STRING.matcher(text).replaceAll("''"));
+    int from = 0;
+    while (pair.find(from)) {
+      String before = pair.group(1).toLowerCase(Locale.ROOT);
+      String word = pair.group(2).toLowerCase(Locale.ROOT);
+      if (missingTypes.containsKey(word) && !BEFORE_A_NAME.contains(before)) {
+        return word;
+      }
+      from = pair.start(2);
+    }
+    return null;
   }
 
   /**

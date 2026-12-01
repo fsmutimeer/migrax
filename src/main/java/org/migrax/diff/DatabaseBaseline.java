@@ -46,7 +46,9 @@ public final class DatabaseBaseline {
   /**
    * As {@link #read(Connection, String, SchemaModel)}, with the database read as it is
    * ({@link DatabaseSchemaReader#readAsIs}), for a baseline that rebuilds it: names keep the
-   * database's spelling rather than the entities'.
+   * database's spelling rather than the entities', and every check constraint and comment the
+   * database has stays, also those the entities don't declare (written by hand in the old
+   * tool's migrations), since a new database made from the baseline needs them too.
    *
    * @since 0.20.0
    */
@@ -56,7 +58,10 @@ public final class DatabaseBaseline {
         DatabaseSchemaReader.readAsIs(connection, schema), true);
   }
 
-  /** The database as read, with the entities' sequences, name case, checks and comments. */
+  /**
+   * The database as read, with the entities' sequences, name case, checks and comments; read
+   * {@code asIs}, with every check and comment the database has.
+   */
   private static SchemaModel prepared(Connection connection, String schema,
                                       SchemaModel entities, SchemaModel read, boolean asIs)
       throws SQLException {
@@ -65,6 +70,9 @@ public final class DatabaseBaseline {
         entities);
     if (!asIs && DatabaseSchemaReader.foldsNames(connection)) {
       database = database.withNameCaseFrom(entities);
+    }
+    if (asIs) {
+      return withSequenceDefaults(database, entities);
     }
     boolean keepsComments = Dialects.forProduct(connection.getMetaData()
         .getDatabaseProductName()).map(Dialect::keepsComments).orElse(true);

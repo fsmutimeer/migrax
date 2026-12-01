@@ -47,6 +47,19 @@ column defaults that draw from a sequence, are left out: add them to the baselin
 constraints (read as plain indexes), generated columns, column collations, storage parameters
 (`WITH (fillfactor = ...)`) and tablespaces. Add them to the baseline by hand.
 
+**Rows.** A baseline has the schema, with its check constraints and comments, but no data.
+Rows the old tool's migrations added (reference data such as roles) are not in it, so a new
+database made from the baseline starts without them. The Liquibase import names the tables its
+`loadData` and `insert` changes filled; put the rows a new database needs in a migration
+(`migrax new <name>`) that adds only what is missing, so it also runs on the database the
+import adopted.
+
+**Editing the baseline afterwards.** The import records the baseline as applied with its
+checksum. After you add something to it by hand, run
+`migrax repair <baseline> --action applied --yes` on each database the import ran on, so the
+file's new checksum is recorded there; until then `migrate` and the application stop with
+"Checksum changed". New databases simply run the edited file.
+
 A [schema file](../guides/sql-migrations-for-any-language.md#let-migrax-write-the-migrations)
 is read the way it was before: its foreign key actions, unique constraints and PostgreSQL
 column types are not carried into the generated migrations, so a project's snapshots keep

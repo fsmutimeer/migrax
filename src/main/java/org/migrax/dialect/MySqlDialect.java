@@ -443,6 +443,12 @@ public class MySqlDialect extends AbstractDialect {
       this.bareTextDefaults = bareTextDefaults;
     }
 
+    /** InnoDB creates an index named like the foreign key when the key has none. */
+    @Override
+    public boolean indexesForeignKeys() {
+      return true;
+    }
+
     /** A schema is a database here, and the driver reads the one named as the catalog. */
     @Override
     public String catalogFor(Connection connection, String schema) throws SQLException {

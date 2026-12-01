@@ -38,7 +38,8 @@ final class SarifReport {
       Map.entry("MX017", "Table without its schema"),
       Map.entry("MX018", "Transaction control in a migration"),
       Map.entry("MX020", "Statement has a non-blocking CONCURRENTLY form"),
-      Map.entry("MX021", "Statement rewrites the table under an exclusive lock"));
+      Map.entry("MX021", "Statement rewrites the table under an exclusive lock"),
+      Map.entry("MX022", "Column type the database doesn't have"));
 
   private SarifReport() {}
 

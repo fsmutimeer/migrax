@@ -54,4 +54,32 @@ class SchemaComparatorTest {
     assertTrue(SchemaComparator.compare(model(text("name", "nvarchar", 50)),
         model(text("name", "nvarchar", -1)), "sqlserver").isEmpty());
   }
+
+  private static SchemaModel.Column varchar(String sqlType, Integer length) {
+    return new SchemaModel.Column("display_priority", sqlType, true, length, null, null, null,
+        false, false, null, "varchar");
+  }
+
+  @Test
+  void aColumnDefinitionWithItsOwnSizeMatchesAColumnOfThatSize() {
+    SchemaModel database = model(varchar("varchar", 25));
+    // The mapping reports no length, or Hibernate's default 255, beside the written size.
+    for (Integer mapped : new Integer[] {null, 255}) {
+      assertEquals(List.of(), SchemaComparator.compare(
+          model(varchar("varchar(25) default 'NONE'", mapped)), database, "postgresql"));
+      assertEquals(List.of(), SchemaComparator.compare(
+          model(varchar("varchar(25)", mapped)), database, "postgresql"));
+    }
+  }
+
+  @Test
+  void aShorterColumnIsStillReportedWithTheTypeAsWritten() {
+    List<SchemaComparator.Difference> differences = SchemaComparator.compare(
+        model(varchar("varchar(40) default 'NONE'", null)), model(varchar("varchar", 25)),
+        "postgresql");
+
+    assertEquals(1, differences.size());
+    assertEquals("expected varchar(40) default 'NONE' but the database column is shorter"
+        + " (varchar(25))", differences.get(0).detail());
+  }
 }

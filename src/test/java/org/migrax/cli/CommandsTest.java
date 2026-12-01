@@ -1069,6 +1069,81 @@ class CommandsTest {
   }
 
   @Test
+  void statusTellsAFailureToRepairFromOneTheDatabaseUndid() throws Exception {
+    setUp();
+    Files.createDirectories(migrations());
+    Path migration = migrations().resolve("0001_broken.sql");
+    Files.writeString(migration,
+        "CREATE TABLE broken (id INT);\nINSERT INTO missing_table VALUES (1);\n");
+
+    // H2 keeps the CREATE TABLE: the failure needs a decision.
+    assertEquals(1, cli("migrate").code());
+    Result kept = cli("status");
+    assertTrue(kept.out().contains("FAILED: ") && !kept.out().contains("failed: "), kept.out());
+    assertTrue(kept.err().contains("See 'migrax help repair'."), kept.err());
+
+    // SQLite undoes all of it: fixing the file is enough.
+    Files.writeString(project.resolve("src/main/resources/application.properties"),
+        "spring.datasource.url=jdbc:sqlite:"
+            + project.resolve("undone.db").toString().replace('\\', '/') + "\n");
+    assertEquals(1, cli("migrate").code());
+    Result undone = cli("status");
+    assertTrue(undone.out().contains("FAILED, rolled back: "), undone.out());
+    assertTrue(undone.err().contains("Fix it and run 'migrax migrate' again."), undone.err());
+    Files.writeString(migration, "CREATE TABLE broken (id INT);\n");
+    Result fixed = cli("migrate");
+    assertEquals(0, fixed.code(), fixed.all());
+  }
+
+  @Test
+  void aLiquibaseBaselineKeepsHandWrittenChecksAndNamesTheTablesLiquibaseFilled()
+      throws Exception {
+    setUp();
+    existingDatabaseWithoutMigrations();
+    // Written in a changeset, not declared by the entity.
+    execute("ALTER TABLE sample_entity ADD CONSTRAINT ck_sample_entity_id CHECK (name <> '')");
+    execute("CREATE TABLE DATABASECHANGELOG (ID VARCHAR(255), AUTHOR VARCHAR(255), "
+        + "DESCRIPTION VARCHAR(255))");
+    execute("INSERT INTO DATABASECHANGELOG VALUES "
+        + "('1', 'team', 'createTable tableName=sample_entity; loadData tableName=roles'), "
+        + "('2', 'team', 'insert tableName=settings'), ('3', 'team', 'sql')");
+    execute("CREATE TABLE roles (name VARCHAR(20))");
+    execute("INSERT INTO roles VALUES ('ADMIN')");
+    execute("CREATE TABLE settings (name VARCHAR(20))");
+    execute("INSERT INTO settings VALUES ('theme')");
+    execute("CREATE TABLE countries (code VARCHAR(2))");
+    execute("INSERT INTO countries VALUES ('NL')");
+    execute("CREATE TABLE demo_users (name VARCHAR(20))");
+    // A long changeset's description is cut off, so the changelog files are read too; a
+    // changeset that didn't run here (demo_users is empty) is left out.
+    Files.createDirectories(project.resolve("src/main/resources/db/changelog"));
+    Files.writeString(project.resolve("src/main/resources/db/changelog/master.xml"), """
+        <databaseChangeLog>
+          <changeSet id="1" author="team">
+            <loadData file="countries.csv" separator=";" tableName="countries"/>
+          </changeSet>
+          <changeSet id="2" author="team" context="demo">
+            <insert tableName="demo_users"><column name="name" value="x"/></insert>
+          </changeSet>
+        </databaseChangeLog>
+        """);
+
+    Result imported = cli("import", "liquibase");
+    assertEquals(0, imported.code(), imported.all());
+    assertTrue(imported.out().contains("Liquibase also added rows to countries, roles, settings "
+        + "(loadData or insert)."), imported.out());
+    assertTrue(Files.readString(migrations().resolve("0001_liquibase_baseline.sql"))
+        .toLowerCase(java.util.Locale.ROOT).contains("ck_sample_entity_id"),
+        "a new database made from the baseline has the check too");
+
+    Result generate = cli("generate");
+    assertEquals(0, generate.code(), generate.all());
+    assertTrue(generate.out().contains("No changes detected."), generate.out());
+    Result verify = cli("verify");
+    assertEquals(0, verify.code(), verify.all());
+  }
+
+  @Test
   void anImportedBaselineKeepsDefaultsAndForeignKeyActions() throws Exception {
     setUp();
     existingDatabaseWithoutMigrations();
@@ -1113,6 +1188,9 @@ class CommandsTest {
     Result entities = cli("drift", "--entities");
     assertEquals(2, entities.code(), entities.all());
     assertTrue(entities.out().contains("legacy_jobs"), entities.out());
+    assertTrue(entities.out().contains("For an entity change, run 'migrax generate'."),
+        entities.out());
+    assertFalse(entities.out().contains("Someone changed the database"), entities.out());
     Result verify = cli("verify");
     assertEquals(0, verify.code(), verify.all());
     assertTrue(verify.out().contains("structural comparison"), verify.out());

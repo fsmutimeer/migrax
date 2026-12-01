@@ -563,10 +563,16 @@ migrax repair <migration>... --action applied|retry|forget --yes
 
 Use only after inspecting the database.
 
-- `--action applied`: every statement took effect, so record the migration as applied.
+- `--action applied`: every statement took effect, so record the migration as applied. For a
+  migration that is already applied and whose file you changed on purpose (a baseline you
+  completed by hand), it records the file's new checksum; the database is not changed.
 - `--action retry`: you restored the database, so clear the failure and let it run again.
 - `--action forget`: you deleted applied migration files on purpose, so remove them from the
   history. The database keeps the changes they made. Accepts several migrations at once.
+
+When the database undid all of a failed migration (PostgreSQL and the other databases that
+roll back schema changes, without `-- migrax:no-transaction`), `status` shows it as rolled back
+and nothing needs repairing: fix the file and run `migrax migrate` again.
 
 `--yes` confirms the change to the migration history.
 

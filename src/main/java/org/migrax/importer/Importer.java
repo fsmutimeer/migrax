@@ -112,6 +112,22 @@ public final class Importer {
   public static Report liquibase(Connection connection, Dialect dialect, Path folder,
                                  String baselineName, String schema, SchemaModel entities)
       throws Exception {
+    return liquibase(connection, dialect, folder, baselineName, schema, entities,
+        java.util.Set.of());
+  }
+
+  /**
+   * Like {@link #liquibase(Connection, Dialect, Path, String, String, SchemaModel)}, also
+   * naming the tables that the project's changelogs add rows to and that have rows here: the
+   * baseline has no rows, so a new database needs them from a migration of its own.
+   *
+   * @param changelogTables tables the changelogs' {@code loadData} or {@code insert} changes
+   *     fill, as written there
+   * @since 0.20.1
+   */
+  public static Report liquibase(Connection connection, Dialect dialect, Path folder,
+                                 String baselineName, String schema, SchemaModel entities,
+                                 java.util.Set<String> changelogTables) throws Exception {
     int changeSets = count(connection, "databasechangelog");
     if (changeSets < 0) {
       throw new IllegalStateException("No DATABASECHANGELOG table found; this database does "
@@ -140,6 +156,17 @@ public final class Importer {
     List<String> notes = new ArrayList<>();
     notes.add("Wrote " + file.getFileName() + " with " + current.tables().size()
         + " table(s) from the current schema.");
+    java.util.Set<String> named = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+    named.addAll(filledTables(connection));
+    named.addAll(changelogTables);
+    List<String> filled = named.stream().filter(table -> hasRows(connection, table)).toList();
+    if (!filled.isEmpty()) {
+      int shown = Math.min(filled.size(), 10);
+      notes.add("Liquibase also added rows to " + String.join(", ", filled.subList(0, shown))
+          + (filled.size() > shown ? " and " + (filled.size() - shown) + " more" : "")
+          + " (loadData or insert). The baseline has the schema only, so a new database starts"
+          + " without them: put the rows it needs in a migration ('migrax new <name>').");
+    }
     return new Report(recorded, notes, file);
   }
 
@@ -183,6 +210,63 @@ public final class Importer {
     }
     throw new SQLException("Could not read Flyway's " + table + " table: "
         + (first == null ? "" : first.getMessage()), first);
+  }
+
+  /** loadData, loadUpdateData and insert changes as DATABASECHANGELOG describes them. */
+  private static final java.util.regex.Pattern ROWS_ADDED = java.util.regex.Pattern.compile(
+      "(?:loadData|loadUpdateData|insert)\\s+tableName=([A-Za-z0-9_$.]{1,128})");
+
+  /**
+   * The tables Liquibase put rows into, read from the change set descriptions; empty when the
+   * table can't be read. Rows that a change set wrote in plain SQL are not described there.
+   */
+  static List<String> filledTables(Connection connection) {
+    String listed = listedName(connection, "databasechangelog");
+    List<String> spellings = listed != null ? List.of(listed, "\"" + listed + "\"")
+        : List.of("databasechangelog", "DATABASECHANGELOG", "\"databasechangelog\"");
+    for (String name : spellings) {
+      java.util.Set<String> tables = new java.util.TreeSet<>();
+      try (Statement statement = connection.createStatement();
+           ResultSet result = statement.executeQuery("SELECT DESCRIPTION FROM " + name)) {
+        while (result.next()) {
+          String description = result.getString(1);
+          if (description != null) {
+            java.util.regex.Matcher matcher = ROWS_ADDED.matcher(description);
+            while (matcher.find()) {
+              tables.add(matcher.group(1));
+            }
+          }
+        }
+        return List.copyOf(tables);
+      } catch (SQLException e) {
+        // Try the next spelling.
+      }
+    }
+    return List.of();
+  }
+
+  /**
+   * Whether the table has a row; false when it can't be read. Fetches one row at most, so a
+   * large table isn't counted.
+   */
+  private static boolean hasRows(Connection connection, String table) {
+    if (!table.matches("[\\w$.]{1,128}")) {
+      return false;
+    }
+    String listed = listedName(connection, table);
+    List<String> spellings = listed != null ? List.of(listed, "\"" + listed + "\"")
+        : List.of(table, table.toUpperCase(Locale.ROOT), table.toLowerCase(Locale.ROOT));
+    for (String name : spellings) {
+      try (Statement statement = connection.createStatement()) {
+        statement.setMaxRows(1);
+        try (ResultSet result = statement.executeQuery("SELECT 1 FROM " + name)) {
+          return result.next();
+        }
+      } catch (SQLException e) {
+        // Try the next spelling.
+      }
+    }
+    return false;
   }
 
   private static int count(Connection connection, String table) {

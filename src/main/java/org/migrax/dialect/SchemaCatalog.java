@@ -210,6 +210,20 @@ public class SchemaCatalog {
   }
 
   /**
+   * Whether the database itself creates an index for a foreign key that has none, named like
+   * the key (MySQL, MariaDB, TiDB, HSQLDB) or like the key plus {@code _INDEX_} and a number
+   * (H2). Such an index belongs to the key, not to the entities, so it is not read as an
+   * index. Elsewhere an index named like its key was written on purpose, often by migrations
+   * that come from one of those databases, and is read like any other. False by default.
+   *
+   * @return true when the database adds an index for every foreign key
+   * @since 0.20.1
+   */
+  public boolean indexesForeignKeys() {
+    return false;
+  }
+
+  /**
    * A table's foreign key columns, with the columns of
    * {@link DatabaseMetaData#getImportedKeys} ({@code FK_NAME}, {@code FKCOLUMN_NAME},
    * {@code PKCOLUMN_NAME}, {@code PKTABLE_NAME}, {@code KEY_SEQ}, and {@code DELETE_RULE} and

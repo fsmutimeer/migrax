@@ -105,7 +105,8 @@ final class ImportCommand implements Command {
       }
       report = source.equals("flyway")
           ? Importer.flyway(connection, folder, args.option("--table"))
-          : Importer.liquibase(connection, dialect, folder, name, schema, entities);
+          : Importer.liquibase(connection, dialect, folder, name, schema, entities,
+              changelogRows(project));
       pending = context.migrationRunner().statusOf(connection, project.migrationsToRun(true))
           .stream().filter(row -> row.state() == MigrationRunner.State.PENDING).count();
     }
@@ -207,5 +208,17 @@ final class ImportCommand implements Command {
     int missing = new DiffEngine().diff(adopted, DatabaseBaseline.align(wanted, adopted, dialect))
         .size();
     return new Adoption(adopted, known, missing);
+  }
+
+  /**
+   * The tables the project's changelogs add rows to; none when the project can't be read, since
+   * they only name the tables in a note.
+   */
+  private static java.util.Set<String> changelogRows(Project project) {
+    try {
+      return ImportLeftovers.liquibaseRows(project.root());
+    } catch (java.io.IOException e) {
+      return java.util.Set.of();
+    }
   }
 }

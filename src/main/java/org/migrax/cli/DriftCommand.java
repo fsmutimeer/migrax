@@ -107,8 +107,12 @@ final class DriftCommand implements Command {
         out.println(differences.size() + " difference(s) between the database and the "
             + against + ":");
         differences.forEach(d -> out.println("  - " + Log.terminalText(d.toString())));
-        out.println("Someone changed the database outside migrations. Write a migration for "
-            + "intended changes ('migrax new <name>'), or revert them.");
+        if (args.flag("--entities")) {
+          out.println("For an entity change, run 'migrax generate'.");
+        } else {
+          out.println("Someone changed the database outside migrations. Write a migration for "
+              + "intended changes ('migrax new <name>'), or revert them.");
+        }
       }
     }
     return differences.isEmpty() ? OK : CHANGES_DETECTED;

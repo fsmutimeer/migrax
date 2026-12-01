@@ -71,6 +71,7 @@ final class StatusCommand implements Command {
     project.requireUrl();
     List<Migration> migrations = project.migrationsToRun(true);
     boolean problems = false;
+    boolean needsRepair = false;
     List<Object> json = new ArrayList<>();
     // For --json: each migration's file relative to the project folder, so tools can open it.
     Map<String, String> files = new LinkedHashMap<>();
@@ -87,6 +88,9 @@ final class StatusCommand implements Command {
         problems |= rows.stream().anyMatch(row -> row.state() == MigrationRunner.State.FAILED
             || row.state() == MigrationRunner.State.CHANGED
             || row.state() == MigrationRunner.State.MISSING);
+        needsRepair |= rows.stream().anyMatch(row -> row.state() == MigrationRunner.State.CHANGED
+            || row.state() == MigrationRunner.State.MISSING
+            || row.state() == MigrationRunner.State.FAILED && !undone(row));
         if (args.flag("--json")) {
           json.add(JsonOut.object("schema", schema, "migrations", rows.stream().map(row ->
               (Object) JsonOut.object("version", row.version(), "state", row.state(),
@@ -114,6 +118,9 @@ final class StatusCommand implements Command {
           String detail = switch (row.state()) {
             case APPLIED, OUTDATED, SKIPPED -> row.detail();
             case PENDING -> row.detail().isEmpty() ? "pending" : "pending: " + row.detail();
+            case FAILED -> undone(row)
+                ? "FAILED, rolled back: " + row.detail().substring(UNDONE.length())
+                : "FAILED: " + row.detail().replaceFirst("^failed: ", "");
             default -> row.state().name() + ": " + row.detail();
           };
           out.printf("  %s %-" + width + "s  %s%n", mark, row.version(), detail);
@@ -126,7 +133,9 @@ final class StatusCommand implements Command {
     }
     Object status = json.size() == 1 ? json.get(0) : json;
     if (!args.flag("--json") && problems) {
-      err.println("Some migrations need attention. See 'migrax help repair'.");
+      err.println(needsRepair ? "Some migrations need attention. See 'migrax help repair'."
+          : "The database undid the failed migration: nothing of it was applied. Fix it and "
+              + "run 'migrax migrate' again.");
     }
     if (!args.flag("--check")) {
       if (args.flag("--json")) {
@@ -139,5 +148,13 @@ final class StatusCommand implements Command {
       out.println(JsonOut.write(JsonOut.object("status", status, "check", check.json())));
     }
     return problems ? ERROR : check.code();
+  }
+
+  /** How the history describes a failed attempt the database undid completely. */
+  private static final String UNDONE = "rolled back: ";
+
+  /** A failed migration that the database undid: fixing the file is enough. */
+  private static boolean undone(MigrationRunner.MigrationStatus row) {
+    return row.state() == MigrationRunner.State.FAILED && row.detail().startsWith(UNDONE);
   }
 }

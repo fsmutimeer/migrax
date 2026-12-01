@@ -204,6 +204,48 @@ class DatabaseSchemaReaderTest {
   }
 
   @Test
+  void ignoresTheIndexHsqldbCreatesForAForeignKey() throws Exception {
+    try (var connection = DriverManager.getConnection("jdbc:hsqldb:mem:fk-index", "SA", "")) {
+      try (var statement = connection.createStatement()) {
+        statement.execute("CREATE TABLE customer (id BIGINT PRIMARY KEY)");
+        statement.execute("CREATE TABLE orders (id BIGINT PRIMARY KEY, customer_id BIGINT, "
+            + "note VARCHAR(20), CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) "
+            + "REFERENCES customer (id))");
+        statement.execute("CREATE INDEX ix_orders_note ON orders (note)");
+      }
+
+      SchemaModel.Table orders = DatabaseSchemaReader.read(connection).table("orders");
+
+      assertEquals(1, orders.foreignKeys().size());
+      assertEquals(List.of("ix_orders_note"), orders.indexes().stream()
+          .map(i -> i.name().toLowerCase(java.util.Locale.ROOT)).toList(),
+          "only the index HSQLDB created for the foreign key is left out");
+    }
+  }
+
+  @Test
+  void readsAnIndexNamedLikeItsForeignKeyWhereTheDatabaseDoesNotCreateOne() throws Exception {
+    try (var connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+      try (var statement = connection.createStatement()) {
+        statement.execute("CREATE TABLE customer (id BIGINT PRIMARY KEY)");
+        statement.execute("CREATE TABLE orders (id BIGINT PRIMARY KEY, customer_id BIGINT, "
+            + "CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES customer (id))");
+        // Written by a migration, as MySQL would have named it: an index of its own here.
+        statement.execute("CREATE INDEX fk_orders_customer ON orders (customer_id)");
+      }
+
+      SchemaModel.Table orders = DatabaseSchemaReader.read(connection).table("orders");
+
+      assertEquals(List.of("fk_orders_customer"), orders.foreignKeys().stream()
+          .map(k -> k.name().toLowerCase(java.util.Locale.ROOT)).toList());
+      assertEquals(List.of("fk_orders_customer"),
+          orders.indexes().stream().map(i -> i.name().toLowerCase(java.util.Locale.ROOT))
+              .toList(),
+          "an index named like its foreign key is read where the database made none itself");
+    }
+  }
+
+  @Test
   void readsSchemaMetadataForAnExistingDatabaseBaseline() throws Exception {
     try (var connection = DriverManager.getConnection("jdbc:h2:mem:baseline-reader")) {
       try (var statement = connection.createStatement()) {

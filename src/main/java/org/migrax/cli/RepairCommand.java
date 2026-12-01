@@ -37,7 +37,8 @@ final class RepairCommand implements Command {
   public String description() {
     return """
         Use only after inspecting the database.
-          --action applied  every statement took effect: record the migration as applied
+          --action applied  every statement took effect: record the migration as applied;
+                            also for an applied file you edited on purpose (its new checksum)
           --action retry    you restored the database: clear the failure so it runs again
           --action forget   you deleted applied migration files on purpose: remove them from
                             the history (the database keeps their changes); several at once
