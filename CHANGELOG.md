@@ -6,6 +6,26 @@ All notable changes to Migrax are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-12-01
+
+The first stable release since 0.19.0. It contains everything in the release candidates
+0.20.0-rc.1 to 0.20.0-rc.5 (each in the [changelog](https://migrax.org/project/changelog/)),
+plus the fixes in this section. The main changes since 0.19.0:
+
+- `migrax.properties` can sit in the project folder; `lint` shows the safer SQL for each
+  finding, writes SARIF (`--sarif`) and has the PostgreSQL rules MX020 and MX021;
+  `status --check`, `init --json` and `report --json`; `generate --rebuild-snapshot` (MXE119).
+- Entities are read through Hibernate 8's mapping; PostgreSQL extension objects (PostGIS,
+  TimescaleDB, pgvector) are left alone; checked on Supabase, Neon, AlloyDB Omni, Vitess and
+  Percona Server.
+- Tested inside the builds of Keycloak, Apache Fineract, Eclipse hawkBit, Apache Syncope,
+  ThingsBoard and Apache Ranger, with the fixes they needed: baseline migrations, multi-module
+  builds, the Maven plugin before the first compile, OpenJPA table-per-class keys,
+  PostgreSQL partitioned tables, and `migrax.exclude-tables` for tables that should never exist.
+- Security: on Windows a project folder name can no longer run as a command, the command line
+  leaves test dependencies out of the process that migrates, and SQL parts of indexes and keys
+  are checked before they reach a migration (MXE120).
+
 ### Security
 - On Windows, a project folder whose name holds `&` (or another character cmd.exe reads as a
   command separator, such as `R&D`) no longer runs part of the name as a command when Migrax
@@ -1415,7 +1435,8 @@ First release.
 - **Command line.** Installers for Windows, macOS and Linux; works from any service folder
   without configuration.
 
-[Unreleased]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.5...HEAD
+[Unreleased]: https://github.com/fsmutimeer/migrax/compare/v0.20.0...HEAD
+[0.20.0]: https://github.com/fsmutimeer/migrax/compare/v0.19.0...v0.20.0
 [0.20.0-rc.5]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.4...v0.20.0-rc.5
 [0.20.0-rc.4]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.3...v0.20.0-rc.4
 [0.20.0-rc.3]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.2...v0.20.0-rc.3
