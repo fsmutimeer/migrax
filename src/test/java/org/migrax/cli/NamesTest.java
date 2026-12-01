@@ -45,6 +45,63 @@ class NamesTest {
         () -> Names.check(table("orders", "a b"), "the entities"));
   }
 
+  private static SchemaModel indexed(String where, String method, String keyOption) {
+    SchemaModel.Index index = new SchemaModel.Index("ix", List.of("status"), false, where,
+        new SchemaModel.IndexDetails(method, List.of(keyOption), List.of(), false, false));
+    return new SchemaModel(List.of(new SchemaModel.Table("orders",
+        List.of(new SchemaModel.Column("status", "VARCHAR", true, 10, null, null, null, false)),
+        null, List.of(index), List.of())));
+  }
+
+  private static SchemaModel withKey(String onDelete) {
+    SchemaModel.ForeignKey key = new SchemaModel.ForeignKey("fk", List.of("customer_id"),
+        "customers", List.of("id"), onDelete, null);
+    return new SchemaModel(List.of(new SchemaModel.Table("orders", List.of(
+        new SchemaModel.Column("customer_id", "BIGINT", true, null, null, null, null, false)),
+        null, List.of(), List.of(key))));
+  }
+
+  @Test
+  void sqlPartsOfIndexesAndKeysThatCouldEndTheStatementAreRefused() {
+    // Written as they are, these come from the database or the snapshot: what the database
+    // writes passes, also a ; or -- inside quotes.
+    Names.check(indexed("status = 'a;b--c' AND \"x\"\"y\" IS NULL", "gin", "COLLATE \"C\""),
+        "the database");
+    Names.check(indexed(null, null, "DESC NULLS LAST"), "the database");
+    Names.check(withKey("cascade"), "the database");
+    Names.check(withKey("SET NULL"), "the database");
+    Names.check(withKey("SET DEFAULT"), "the database");
+    // PostgreSQL writes a CASE condition over several lines.
+    Names.check(indexed("CASE\n    WHEN status = 'a' THEN true\n    ELSE false\nEND", null,
+        ""), "the database");
+
+    String snapshot = ".migrax/snapshot.json";
+    for (SchemaModel model : List.of(
+        indexed("status = 1; DROP TABLE customers", null, ""),
+        indexed("status = 1 -- hidden", null, ""),
+        indexed("status = 1 /* hidden */", null, ""),
+        indexed("status = 'open", null, ""),
+        indexed(null, "btree; DROP TABLE customers", ""),
+        indexed(null, null, "DESC); DROP TABLE customers; --"),
+        withKey("CASCADE; DROP TABLE customers"))) {
+      UsageException error = assertThrows(UsageException.class,
+          () -> Names.check(model, snapshot));
+      assertEquals("MXE120", error.code.code);
+      assertTrue(error.getMessage().contains(snapshot), error.getMessage());
+    }
+    SchemaModel.ForeignKey onUpdate = new SchemaModel.ForeignKey("fk", List.of("customer_id"),
+        "customers", List.of("id"), null, "CASCADE\n; DROP TABLE customers");
+    assertEquals("MXE120", assertThrows(UsageException.class, () -> Names.check(
+        new SchemaModel(List.of(new SchemaModel.Table("orders", List.of(), null, List.of(),
+            List.of(onUpdate)))), snapshot)).code.code);
+    // An included column is a name: MXE118.
+    SchemaModel.Index included = new SchemaModel.Index("ix", List.of("status"), false, null,
+        new SchemaModel.IndexDetails(null, List.of(""), List.of("a\nb"), false, false));
+    assertEquals("MXE118", assertThrows(UsageException.class, () -> Names.check(
+        new SchemaModel(List.of(new SchemaModel.Table("orders", List.of(), null,
+            List.of(included), List.of()))), snapshot)).code.code);
+  }
+
   @Test
   void everyKindOfNameIsChecked() {
     String bad = "a\nb";

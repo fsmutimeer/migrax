@@ -740,7 +740,8 @@ public final class DatabaseSchemaReader {
       for (IndexedColumn c : entry.getValue().stream()
           .sorted(Comparator.comparingInt(IndexedColumn::position)).toList()) {
         int position = c.position();
-        String name = SchemaModel.indexExpression(c.name()) ? "\"" + c.name() + "\"" : c.name();
+        String reported = schemaCatalog.indexColumnName(c.name());
+        String name = SchemaModel.indexExpression(reported) ? "\"" + reported + "\"" : reported;
         if (position > keyCount) {
           include.add(name);
         } else {

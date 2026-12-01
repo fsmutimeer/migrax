@@ -15,8 +15,19 @@ All notable changes to Migrax are listed here. The format follows
   the like) into the process that migrates: it reads the compile, provided and runtime scopes.
   Before, every scope was included. If your JDBC driver is only a test dependency, make it a
   runtime one, or pass it with `--classpath` or the drivers folder (`MIGRAX_DRIVERS`).
+- Index conditions, key options and methods, and foreign key actions are checked before they
+  go into SQL, wherever they come from (`.migrax/snapshot.json`, the entities, the schema file,
+  the database): a `;`, `--` or `/*` outside quotes, a method that isn't a name or an unknown
+  action stops with MXE120 instead of reaching the generated migration. Check expressions and
+  column defaults are SQL you write and are not checked.
 
 ### Fixed
+- PostgreSQL: an index on a column whose name holds a double quote (`we"ird`) is read back
+  correctly. Before, `import` and `diff` wrote that column quoted twice, so rebuilding the
+  database from the baseline failed.
+- A baseline migration (`B5__all.sql`) no longer stops `migrate` with "the files ... are gone"
+  when a migration it replaces is only for other environments (`-- migrax:env dev`): that file
+  never runs here, so the baseline is recorded as for the others.
 - `clean` lists the partitions that live in another schema than their PostgreSQL partitioned
   table (`partition other.orders_2025 (of orders, in another schema)`), in `--dry-run` and
   before it asks; dropping the table drops them too. JSON: `partitionsInOtherSchemas`.

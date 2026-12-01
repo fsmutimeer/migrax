@@ -325,6 +325,17 @@ class DatabaseSchemaReaderTest {
   }
 
   @Test
+  void indexColumnNamesAreUndoubledOnlyWherePostgreSqlsDriverDoublesThem() {
+    // pgjdbc reports we"ird as we""ird: written again, it was quoted twice.
+    for (String name : Dialects.NAMES) {
+      boolean postgres = List.of("postgresql", "yugabytedb").contains(name);
+      assertEquals(postgres ? "we\"ird" : "we\"\"ird",
+          catalog(name).indexColumnName("we\"\"ird"), name);
+      assertEquals("MixT", catalog(name).indexColumnName("MixT"), name);
+    }
+  }
+
+  @Test
   void partitionsAreEmptyWhereThereAreNone() throws Exception {
     // H2 has no partitions: PostgreSQL's query fails there and gives none, quietly.
     try (var connection = DriverManager.getConnection("jdbc:h2:mem:partitions")) {

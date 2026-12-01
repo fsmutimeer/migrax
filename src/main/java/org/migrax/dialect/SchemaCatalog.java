@@ -241,6 +241,18 @@ public class SchemaCatalog {
   }
 
   /**
+   * An index column's name as the driver reports it in {@code getIndexInfo}, turned into the
+   * name itself. The default returns it unchanged.
+   *
+   * @param reported the reported name
+   * @return the name
+   * @since 0.20.0
+   */
+  public String indexColumnName(String reported) {
+    return reported;
+  }
+
+  /**
    * The JDBC table types that are tables of a schema. {@code TABLE} by default; PostgreSQL's
    * driver lists partitioned tables under a type of their own.
    *

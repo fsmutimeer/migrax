@@ -539,6 +539,15 @@ public class PostgresDialect extends AbstractDialect {
       return types;
     }
 
+    /**
+     * The driver takes the column from {@code pg_get_indexdef} and drops the outer quotes only:
+     * a quote in the name stays doubled ({@code we""ird} for {@code we"ird}).
+     */
+    @Override
+    public String indexColumnName(String reported) {
+      return reported.replace("\"\"", "\"");
+    }
+
     /** Partitioned tables are tables too; the driver reports them as PARTITIONED TABLE. */
     @Override
     public String[] tableTypes() {

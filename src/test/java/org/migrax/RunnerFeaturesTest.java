@@ -165,6 +165,39 @@ class RunnerFeaturesTest {
   }
 
   @Test
+  void aMigrationForAnotherEnvironmentDoesNotStopABaseline() throws Exception {
+    Migration devOnly = sql("V2__b.sql", "-- migrax:env dev\nCREATE TABLE b (id INT);");
+    try (Connection connection = database()) {
+      migrate(connection, List.of(V1, devOnly));
+      assertEquals(List.of("V1__a.sql"), history(connection));
+      // V2 never runs outside dev, so B2 is recorded here instead of stopping as if V2's file
+      // were gone.
+      assertEquals(MigrationRunner.State.PENDING, new MigrationRunner()
+          .statusOf(connection, List.of(V1, devOnly, B2, V3)).stream()
+          .filter(s -> s.version().equals("B2__all.sql")).findFirst().orElseThrow().state());
+      assertEquals(1, migrate(connection, List.of(V1, devOnly, B2, V3)));
+      assertEquals(List.of("B2__all.sql", "V1__a.sql", "V3__c.sql"),
+          history(connection).stream().sorted().toList());
+      assertThrows(SQLException.class, () -> count(connection, "SELECT COUNT(*) FROM b"));
+    }
+  }
+
+  @Test
+  void onAnEmptyDatabaseABaselineWithOnlyOtherEnvironmentFilesRuns() throws Exception {
+    Migration devOnly = sql("V1__a.sql", "-- migrax:env dev\nCREATE TABLE a (id INT);");
+    Migration b1 = sql("B1__all.sql", "CREATE TABLE a (id INT);");
+    try (Connection connection = database()) {
+      MigrationRunner.MigrationStatus row = new MigrationRunner()
+          .statusOf(connection, List.of(devOnly, b1)).stream()
+          .filter(s -> s.version().equals("B1__all.sql")).findFirst().orElseThrow();
+      assertEquals(MigrationRunner.State.PENDING, row.state());
+      assertFalse(row.detail().contains("recorded"), row.detail());
+      assertEquals(1, migrate(connection, List.of(devOnly, b1)));
+      assertEquals(0, count(connection, "SELECT COUNT(*) FROM a"));
+    }
+  }
+
+  @Test
   void aBaselineMigrationIsOnlyRecordedWhereTheOlderFilesRan() throws Exception {
     try (Connection connection = database()) {
       migrate(connection, List.of(V1, V2));
