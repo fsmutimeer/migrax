@@ -73,6 +73,7 @@ class DatabaseEngineIT {
       new Check("clean schema name", DatabaseEngineIT::exerciseCleanSchemaName),
       new Check("extension objects", DatabaseEngineIT::exerciseExtensionObjects),
       new Check("partitioned tables", DatabaseEngineIT::exercisePartitionedTables),
+      new Check("quote in an index column", DatabaseEngineIT::exerciseQuoteInIndexColumn),
       new Check("schema file", DatabaseEngineIT::exerciseSchemaFile),
       new Check("PostgreSQL table lock timeout", DatabaseEngineIT::exerciseTableLockTimeout));
 
@@ -1253,6 +1254,40 @@ class DatabaseEngineIT {
       try (Connection connection = database.connect();
            Statement statement = connection.createStatement()) {
         statement.execute("DROP SCHEMA IF EXISTS ext_probe CASCADE");
+      }
+    }
+  }
+
+  /**
+   * PostgreSQL: a column with a quote in its name (we"ird) is read for an index as the name
+   * itself; written again, the index is created (it was quoted twice before).
+   */
+  private static void exerciseQuoteInIndexColumn(Database database) throws Exception {
+    try (Connection connection = database.connect()) {
+      String id = org.migrax.dialect.Dialects.forConnection(connection).orElseThrow().id();
+      if (!id.equals("postgresql") && !id.equals("yugabytedb")) {
+        return;
+      }
+    }
+    try (Connection connection = database.connect();
+         Statement statement = connection.createStatement()) {
+      statement.execute("CREATE SCHEMA quote_probe");
+      statement.execute("CREATE TABLE quote_probe.t (id INT PRIMARY KEY, \"we\"\"ird\" INT)");
+      statement.execute("CREATE INDEX ix_weird ON quote_probe.t (\"we\"\"ird\")");
+      org.migrax.model.SchemaModel model =
+          org.migrax.plugin.DatabaseSchemaReader.readAsIs(connection, "quote_probe");
+      org.migrax.model.SchemaModel.Index weird = model.table("t").indexes().stream()
+          .filter(index -> index.name().equals("ix_weird")).findFirst().orElseThrow();
+      assertEquals(List.of("we\"ird"), weird.columns());
+      org.migrax.dialect.Dialect dialect =
+          org.migrax.dialect.Dialects.forConnection(connection).orElseThrow();
+      statement.execute("DROP INDEX quote_probe.ix_weird");
+      statement.execute("SET search_path TO quote_probe");
+      statement.execute(dialect.render(new org.migrax.ops.AddIndex("t", weird)));
+    } finally {
+      try (Connection connection = database.connect();
+           Statement statement = connection.createStatement()) {
+        statement.execute("DROP SCHEMA IF EXISTS quote_probe CASCADE");
       }
     }
   }

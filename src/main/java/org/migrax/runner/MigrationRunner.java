@@ -327,6 +327,17 @@ public final class MigrationRunner {
   }
 
   /**
+   * Whether a version a squashed or baseline migration replaces is settled in this database:
+   * applied, or its file is only for other environments ({@code -- migrax:env}) and never runs
+   * here, so it doesn't count as missing.
+   */
+  private boolean settledHere(String version, Set<String> applied,
+                              Map<String, Migration> byVersion) {
+    Migration file = byVersion.get(version);
+    return applied.contains(version) || file != null && !appliesHere(file);
+  }
+
+  /**
    * Whether a baseline migration that would be recorded without running is short of its
    * version: the newest migration it replaces (from the folder and the history) is below it.
    * The files after that one may have been deleted before this database ran them, and
@@ -686,8 +697,9 @@ public final class MigrationRunner {
       List<String> replaces = replacements.getOrDefault(migration.version(), List.of());
       if (!replaces.isEmpty() && !done.contains(migration.version())
           && !options.beyondTarget(migration) && appliesHere(migration)) {
-        if (!done.containsAll(replaces)) {
-          List<String> missing = replaces.stream().filter(r -> !done.contains(r)).toList();
+        List<String> missing = replaces.stream()
+            .filter(r -> !settledHere(r, done, byVersion)).toList();
+        if (!missing.isEmpty()) {
           throw new IllegalStateException("Squashed migration '" + migration.version()
               + "' replaces migrations that are only partly applied here and the files "
               + missing + " are gone. Restore them until every environment has applied "
@@ -1041,6 +1053,8 @@ public final class MigrationRunner {
     migrations.stream().filter(m -> m.kind() == Migration.Kind.REPEATABLE)
         .sorted(Comparator.comparing(Migration::version)).forEach(ordered::add);
     Map<String, List<String>> replacements = replacements(migrations, history.keySet());
+    Map<String, Migration> byVersion = new HashMap<>();
+    ordered.forEach(m -> byVersion.put(m.version(), m));
     for (Migration migration : ordered) {
       String version = migration.version();
       seen.add(version);
@@ -1055,7 +1069,9 @@ public final class MigrationRunner {
             "only for " + String.join(", ", environments(migration))));
       } else if (applied == null) {
         List<String> replaces = replacements.getOrDefault(version, List.of());
-        boolean replaced = !replaces.isEmpty() && history.keySet().containsAll(replaces);
+        // As migrate: recorded only where one of them ran; with none, the baseline runs.
+        boolean replaced = !replaces.isEmpty() && replaces.stream().anyMatch(history::containsKey)
+            && replaces.stream().allMatch(r -> settledHere(r, history.keySet(), byVersion));
         if (replaced && shortOfBaseline(migration, replaces)) {
           rows.add(new MigrationStatus(version, State.PENDING, "this database reaches only "
               + newestOf(replaces)

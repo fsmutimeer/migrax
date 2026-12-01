@@ -59,6 +59,12 @@ public final class CockroachDialect extends PostgresDialect {
         return Map.of();
       }
 
+      /** Not shown to double quotes in index columns like PostgreSQL's driver: as reported. */
+      @Override
+      public String indexColumnName(String reported) {
+        return reported;
+      }
+
       @Override
       public Map<String, IndexDefinition> indexDefinitions(Connection connection,
           String schema, String table) {
