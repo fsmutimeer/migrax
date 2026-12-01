@@ -94,10 +94,10 @@ throwaway database and applies them again ([Production safety](production-safety
 ## When a migration fails
 
 A failed migration is recorded in `migrax_failures`. When the database undid all of it
-(PostgreSQL, SQL Server, SQLite and Derby roll back schema changes, unless the migration has
-`-- migrax:no-transaction`), `status` shows it as `FAILED, rolled back` and nothing needs
-repairing: fix the file and run `migrate` again, or restart the application. Otherwise
-`migrate` stops until you decide what happened:
+(PostgreSQL, CockroachDB, SQL Server, SQLite and Derby roll back schema changes, unless the
+migration has `-- migrax:no-transaction`), `status` shows it as `FAILED, rolled back` and
+nothing needs repairing: fix the file and run `migrate` again, or restart the application.
+Otherwise `migrate` stops until you decide what happened:
 
 ```console
 $ migrax status

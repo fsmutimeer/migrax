@@ -873,7 +873,10 @@ public final class MigrationRunner {
   private static boolean undidWhole(Connection connection, Migration migration,
                                     List<String> ran) {
     try {
-      return TableLocks.rollsBackWhole(dialect(connection), migration, ran);
+      // From the connection, not the product name: a database reached through another one's
+      // driver reports that one's name, though it may commit schema changes at once.
+      return TableLocks.rollsBackWhole(Dialects.forConnection(connection).orElse(null),
+          migration, ran);
     } catch (SQLException e) {
       return false;
     }
@@ -1459,8 +1462,10 @@ public final class MigrationRunner {
 
   /**
    * The dialect for the connection's product name, or null for a database no dialect handles.
-   * The product name is enough here: databases that report another one's name (CockroachDB,
-   * YugabyteDB, TiDB) share these facts with it.
+   * The product name is enough for the facts asked here (backslash escapes, the history's
+   * timestamp type): databases that report another one's name (CockroachDB, YugabyteDB, TiDB)
+   * share them with it. A fact that can differ, such as transactional DDL, comes from
+   * {@link Dialects#forConnection}.
    */
   private static Dialect dialect(Connection connection) throws SQLException {
     return Dialects.forProduct(connection.getMetaData().getDatabaseProductName()).orElse(null);

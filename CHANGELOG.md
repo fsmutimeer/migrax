@@ -32,10 +32,11 @@ All notable changes to Migrax are listed here. The format follows
 - `repair --action applied` records the new checksum of an applied migration whose file was
   changed on purpose, such as an imported baseline completed by hand. Before, startup stopped
   with "Checksum changed" and `repair` found nothing to repair.
-- A failed migration that the database undid completely (PostgreSQL, SQL Server, SQLite and
-  Derby roll back schema changes) can be fixed and run again without `repair`; `status` shows
-  it as `FAILED, rolled back`. H2, which keeps schema changes, is no longer taken to roll
-  them back. `status` no longer prints "failed" twice for a failed migration.
+- A failed migration that the database undid completely (PostgreSQL, CockroachDB, SQL
+  Server, SQLite and Derby roll back schema changes) can be fixed and run again without
+  `repair`; `status` shows it as `FAILED, rolled back`. H2, which keeps schema changes, is no
+  longer taken to roll them back. `status` no longer prints "failed" twice for a failed
+  migration.
 
 ## [0.20.0] - 2026-12-01
 
