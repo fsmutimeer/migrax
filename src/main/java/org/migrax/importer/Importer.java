@@ -7,7 +7,10 @@ import org.migrax.plugin.DatabaseSchemaReader;
 import org.migrax.runner.Migration;
 import org.migrax.runner.MigrationLoader;
 import org.migrax.runner.MigrationRunner;
+import org.migrax.util.Log;
 
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
@@ -40,11 +43,34 @@ public final class Importer {
   }
 
   /**
+   * Records Flyway's history without writing a baseline: the import before 0.20.1.
+   *
+   * @see #flyway(Connection, Dialect, Path, String, String, SchemaModel)
+   */
+  public static Report flyway(Connection connection, Path folder, String historyTable)
+      throws Exception {
+    return flyway(connection, null, folder, historyTable, null, null);
+  }
+
+  /**
    * Records every migration Flyway applied successfully as applied in Migrax's history. Flyway's
    * {@code V1__init.sql}, {@code B5__all.sql} and {@code R__views.sql} files keep working
    * unchanged: Migrax orders them by version and re-runs repeatable files when they change.
+   *
+   * <p>When the Flyway files create none or only some of the database's tables (Hibernate's
+   * {@code ddl-auto} made them, and Flyway only changes them), it also writes the current
+   * schema as a Flyway baseline migration,
+   * {@code B<newest version>__migrax_baseline.sql}: a new database runs it instead of the files
+   * up to that version. Without a dialect, or with Java migrations in the history (they may
+   * create tables), no baseline is written.
+   *
+   * @param dialect the database's dialect, or null to write no baseline
+   * @param schema the schema read, or null for the connection's default
+   * @param entities the project's entity model, or null to read the tables only
+   * @since 0.20.1
    */
-  public static Report flyway(Connection connection, Path folder, String historyTable)
+  public static Report flyway(Connection connection, Dialect dialect, Path folder,
+                              String historyTable, String schema, SchemaModel entities)
       throws Exception {
     String table = historyTable == null || historyTable.isBlank()
         ? "flyway_schema_history" : historyTable;
@@ -88,8 +114,127 @@ public final class Importer {
       notes.add("Flyway baseline " + baseline + ": files up to that version are recorded as "
           + "applied.");
     }
+    String newest = baseline;
+    for (Migration migration : toRecord) {
+      Matcher matcher = FLYWAY_VERSION.matcher(migration.version());
+      if (matcher.find() && (newest == null || compareVersions(matcher.group(1), newest) > 0)) {
+        newest = matcher.group(1);
+      }
+    }
+    // Decided before anything is recorded, so a refusal leaves no half-done import.
+    List<String> missing = List.of();
+    Path baselineFile = null;
+    if (dialect != null && newest != null && toRecord.stream().noneMatch(Migration::isJava)) {
+      List<Pattern> created = createdTables(files);
+      missing = DatabaseSchemaReader.read(connection, schema).tables().stream()
+          .map(SchemaModel.Table::name)
+          .filter(name -> !name.equalsIgnoreCase(table) && created.stream()
+              .noneMatch(p -> p.matcher(name.toLowerCase(Locale.ROOT)).matches()))
+          .sorted().toList();
+      if (!missing.isEmpty()) {
+        baselineFile = folder.resolve("B" + newest.replace('.', '_') + "__migrax_baseline.sql");
+        if (Files.exists(baselineFile)) {
+          throw new IllegalStateException("Migration already exists: " + baselineFile);
+        }
+      }
+    }
     int recorded = new MigrationRunner().markApplied(connection, dedupe(toRecord));
-    return new Report(recorded, notes, null);
+    if (baselineFile == null) {
+      return new Report(recorded, notes, null);
+    }
+    writeBaseline(connection, dialect, baselineFile, schema, entities, "Baseline written by "
+        + "the Flyway import on " + LocalDate.now() + ": the Flyway files don't create the "
+        + "tables.");
+    recorded += new MigrationRunner().markApplied(connection,
+        List.of(Migration.load(baselineFile)));
+    int shown = Math.min(missing.size(), 5);
+    notes.add("The Flyway files don't create " + missing.size() + " of the database's tables ("
+        + Log.terminalText(String.join(", ", missing.subList(0, shown)))
+        + (missing.size() > shown ? ", ..." : "") + "), as when Hibernate's ddl-auto made them. "
+        + "Wrote " + baselineFile.getFileName() + " with the current schema: a new database "
+        + "runs it instead of the files up to version " + newest + ".");
+    List<String> other = otherContent(files, newest);
+    if (!other.isEmpty()) {
+      notes.add("The baseline has the tables and the sequences the entities use, not what these "
+          + "files also add (rows, views, functions, triggers, types, extensions, other "
+          + "sequences): " + Log.terminalText(String.join(", ", other))
+          + ". Put what a new database needs in a migration ('migrax new <name>').");
+    }
+    return new Report(recorded, notes, baselineFile);
+  }
+
+  /** A table name part: quoted, or plain with Flyway placeholders such as ${schema}. */
+  private static final String NAME_PART =
+      "(?:\"[^\"]+\"|`[^`]+`|\\[[^\\]]+\\]|(?:\\$\\{[^}]*\\}|[\\w$])+)";
+  private static final String NAME = NAME_PART + "(?:\\s*\\.\\s*" + NAME_PART + ")*";
+  /** Statements after which a table of that name exists: created, or renamed to it. */
+  private static final List<Pattern> TABLE_MADE = List.of(
+      Pattern.compile("(?i)\\bCREATE\\s+(?:(?:GLOBAL|LOCAL)\\s+)?(?:(?:TEMPORARY|TEMP|UNLOGGED)"
+          + "\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(" + NAME + ")"),
+      Pattern.compile("(?i)\\bALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?" + NAME
+          + "\\s+RENAME\\s+TO\\s+(" + NAME + ")"),
+      Pattern.compile("(?i)\\bRENAME\\s+TABLE\\s+" + NAME + "\\s+TO\\s+(" + NAME + ")"),
+      Pattern.compile("(?i)\\bsp_rename\\s+N?'[^']+'\\s*,\\s*N?'([^']+)'(?!\\s*,\\s*N?'COLUMN')"));
+  private static final Pattern NAME_PARTS = Pattern.compile(NAME_PART);
+  /** Content a schema baseline doesn't carry: rows, and objects that aren't tables. */
+  private static final Pattern OTHER_CONTENT = Pattern.compile("(?i)\\bINSERT\\s+INTO\\b"
+      + "|\\bCREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:(?:MATERIALIZED|TEMP|TEMPORARY)\\s+)?"
+      + "(?:VIEW|FUNCTION|PROCEDURE|TRIGGER|TYPE|EXTENSION|SEQUENCE)\\b");
+
+  /**
+   * The tables the migration files create or rename to, as patterns for a lower-case bare name:
+   * a placeholder in a name matches anything.
+   */
+  static List<Pattern> createdTables(List<Path> files) {
+    List<Pattern> created = new ArrayList<>();
+    for (Path file : files) {
+      String text = read(file);
+      for (Pattern made : TABLE_MADE) {
+        Matcher matcher = made.matcher(text);
+        while (matcher.find()) {
+          created.add(namePattern(matcher.group(1)));
+        }
+      }
+    }
+    return created;
+  }
+
+  /** The versioned files up to {@code newest} that add rows or objects other than tables. */
+  private static List<String> otherContent(List<Path> files, String newest) {
+    List<String> found = new ArrayList<>();
+    for (Path file : files) {
+      String name = file.getFileName().toString();
+      Matcher version = FLYWAY_VERSION.matcher(name);
+      if (version.find() && compareVersions(version.group(1), newest) <= 0
+          && OTHER_CONTENT.matcher(read(file)).find()) {
+        found.add(name);
+      }
+    }
+    return found;
+  }
+
+  /** A file's text; bytes that aren't UTF-8 are replaced, never refused. */
+  private static String read(Path file) {
+    try {
+      return new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      return "";
+    }
+  }
+
+  /** A table name without schema, quotes or case, as a pattern; ${...} matches anything. */
+  private static Pattern namePattern(String name) {
+    String last = name;
+    Matcher parts = NAME_PARTS.matcher(name);
+    while (parts.find()) {
+      last = parts.group();
+    }
+    String bare = last.replaceAll("^[\"`\\[]|[\"`\\]]$", "").toLowerCase(Locale.ROOT);
+    List<String> pieces = new ArrayList<>();
+    for (String piece : bare.split("\\$\\{[^}]*\\}", -1)) {
+      pieces.add(Pattern.quote(piece));
+    }
+    return Pattern.compile(String.join(".*", pieces));
   }
 
   /**
@@ -133,25 +278,10 @@ public final class Importer {
       throw new IllegalStateException("No DATABASECHANGELOG table found; this database does "
           + "not look like it is managed by Liquibase.");
     }
-    // As it is: new databases are made from this baseline, with the same defaults, foreign key
-    // actions, types and index definitions.
-    SchemaModel current = entities == null ? DatabaseSchemaReader.readAsIs(connection, schema)
-        : org.migrax.diff.DatabaseBaseline.readAsIs(connection, schema, entities);
     Path file = folder.resolve(baselineName.endsWith(".sql") ? baselineName : baselineName + ".sql");
-    if (Files.exists(file)) {
-      throw new IllegalStateException("Migration already exists: " + file);
-    }
-    StringBuilder sql = new StringBuilder()
-        .append("-- Baseline imported from Liquibase on ").append(LocalDate.now())
-        .append(" (").append(changeSets).append(" change sets).\n")
-        .append("-- Existing databases record this migration as applied without running it;\n")
-        .append("-- new databases create the schema from it. Review the types before use.\n\n");
-    for (var operation : dialect.prepare(new DiffEngine().diff(SchemaModel.empty(), current),
-        SchemaModel.empty(), current)) {
-      sql.append(dialect.render(operation)).append(";\n");
-    }
-    Files.createDirectories(folder);
-    Files.writeString(file, sql);
+    SchemaModel current = writeBaseline(connection, dialect, file, schema, entities,
+        "Baseline imported from Liquibase on " + LocalDate.now() + " (" + changeSets
+            + " change sets).");
     int recorded = new MigrationRunner().markApplied(connection, List.of(Migration.load(file)));
     List<String> notes = new ArrayList<>();
     notes.add("Wrote " + file.getFileName() + " with " + current.tables().size()
@@ -168,6 +298,34 @@ public final class Importer {
           + " without them: put the rows it needs in a migration ('migrax new <name>').");
     }
     return new Report(recorded, notes, file);
+  }
+
+  /**
+   * Writes the database's current schema to {@code file} as one migration, read as it is: new
+   * databases are made from it, with the same defaults, foreign key actions, types, index
+   * definitions, checks and comments.
+   *
+   * @return the schema written
+   */
+  private static SchemaModel writeBaseline(Connection connection, Dialect dialect, Path file,
+                                           String schema, SchemaModel entities, String origin)
+      throws Exception {
+    SchemaModel current = entities == null ? DatabaseSchemaReader.readAsIs(connection, schema)
+        : org.migrax.diff.DatabaseBaseline.readAsIs(connection, schema, entities);
+    if (Files.exists(file)) {
+      throw new IllegalStateException("Migration already exists: " + file);
+    }
+    StringBuilder sql = new StringBuilder()
+        .append("-- ").append(origin).append("\n")
+        .append("-- Existing databases record this migration as applied without running it;\n")
+        .append("-- new databases create the schema from it. Review the types before use.\n\n");
+    for (var operation : dialect.prepare(new DiffEngine().diff(SchemaModel.empty(), current),
+        SchemaModel.empty(), current)) {
+      sql.append(dialect.render(operation)).append(";\n");
+    }
+    Files.createDirectories(file.getParent());
+    Files.writeString(file, sql);
+    return current;
   }
 
   private static List<Migration> dedupe(List<Migration> migrations) {

@@ -1,8 +1,10 @@
 package org.migrax.orm;
 
 import org.migrax.dialect.Dialect;
+import org.migrax.dialect.Dialects;
 import org.migrax.model.NamingStrategy;
 import org.migrax.model.SchemaModel;
+import org.migrax.util.Log;
 
 import java.lang.annotation.Annotation;
 import java.lang.reflect.Field;
@@ -10,7 +12,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
 
@@ -145,11 +146,12 @@ public final class HibernateSchemaReader {
         .build();
     StandardServiceRegistryBuilder builder = new StandardServiceRegistryBuilder(bootstrap);
     Map<String, Object> config = new LinkedHashMap<>();
+    int major = majorVersion(org.hibernate.Version.getVersionString());
     // Empty when the project's own hibernate.dialect setting applies.
-    List<String> hibernateDialects =
-        dialect.hibernateDialects(majorVersion(org.hibernate.Version.getVersionString()));
-    if (!hibernateDialects.isEmpty()) {
-      config.put("hibernate.dialect", firstLoadable(loader, hibernateDialects));
+    List<String> hibernateDialects = dialect.hibernateDialects(major);
+    Object target = hibernateDialects.isEmpty() ? null : firstLoadable(loader, hibernateDialects);
+    if (target != null) {
+      config.put("hibernate.dialect", target);
     }
     if (naming.micronaut()) {
       config.put("hibernate.physical_naming_strategy", micronautPhysicalStrategy(loader));
@@ -162,8 +164,27 @@ public final class HibernateSchemaReader {
       config.put("hibernate.implicit_naming_strategy", springImplicitStrategy(loader));
     }
     config.putAll(settings);
+    String own = settings.get("hibernate.dialect");
+    if (target != null && own != null && namesAnotherDatabase(own, dialect, major)) {
+      // An application that runs on several databases names one of them (often H2 for
+      // development); the migrations are for the database Migrax works on.
+      config.put("hibernate.dialect", target);
+      Log.warn("Reading the entities with {} for {}: the application's hibernate.dialect {} "
+          + "is for another database.", target, dialect.id(), Log.terminalText(own));
+    }
     builder.applySettings(config);
     return builder;
+  }
+
+  /**
+   * Whether a Hibernate dialect class belongs to another database than {@code dialect}: one
+   * that another Migrax dialect uses and {@code dialect} doesn't. A class no Migrax dialect
+   * uses (a project's own subclass) is left to the project.
+   */
+  static boolean namesAnotherDatabase(String hibernateDialect, Dialect dialect, int major) {
+    return !dialect.usesHibernateDialect(hibernateDialect, major)
+        && Dialects.NAMES.stream().map(Dialects::byName)
+            .anyMatch(other -> other.usesHibernateDialect(hibernateDialect, major));
   }
 
   /** Micronaut Data's own strategy when the application has it, otherwise the same rule. */
@@ -524,7 +545,8 @@ public final class HibernateSchemaReader {
       if (!(selectable instanceof Column column)) {
         continue;
       }
-      if (constraints.containsKey("NotNull")) {
+      if (constraints.containsKey("NotNull") || (BLANK_MAKES_NOT_NULL
+          && (constraints.containsKey("NotBlank") || constraints.containsKey("NotEmpty")))) {
         column.setNullable(false);
       }
       Annotation size = constraints.get("Size");
@@ -701,6 +723,10 @@ public final class HibernateSchemaReader {
   /** Column.isIdentity() exists from Hibernate 6.4 on; null before. */
   private static final java.lang.reflect.Method COLUMN_IS_IDENTITY = isIdentityMethod();
 
+  /** Hibernate 6.5 and later also make @NotBlank and @NotEmpty columns NOT NULL. */
+  private static final boolean BLANK_MAKES_NOT_NULL =
+      atLeast(org.hibernate.Version.getVersionString(), 6, 5);
+
   private static java.lang.reflect.Method isIdentityMethod() {
     try {
       return Column.class.getMethod("isIdentity");
@@ -793,6 +819,17 @@ public final class HibernateSchemaReader {
       }
     }
     return names.get(names.size() - 1);
+  }
+
+  /** Whether the version is at least {@code major.minor}: false when it has no such numbers. */
+  static boolean atLeast(String version, int major, int minor) {
+    java.util.regex.Matcher matcher = Pattern.compile("^(\\d{1,9})\\.(\\d{1,9})")
+        .matcher(version == null ? "" : version);
+    if (!matcher.find()) {
+      return false;
+    }
+    int foundMajor = Integer.parseInt(matcher.group(1));
+    return foundMajor > major || foundMajor == major && Integer.parseInt(matcher.group(2)) >= minor;
   }
 
   /** 7 for "7.1.0.Final"; 0 when the version doesn't start with a number. */

@@ -210,14 +210,62 @@ final class ImportLeftovers {
    * {@code .yaml}) under {@code root} for {@code tool} ("flyway" or "liquibase").
    */
   static List<Leftover> find(Path root, String tool) throws IOException {
+    return find(root, root, tool);
+  }
+
+  /**
+   * Like {@link #find(Path, String)} over the whole build {@code module} belongs to (the parent
+   * folders whose Maven or Gradle build lists it as a module), with paths shown relative to
+   * {@code module}: a sibling module that still has the old tool is found too.
+   */
+  static List<Leftover> findInBuild(Path module, String tool) throws IOException {
+    return find(buildRoot(module), module, tool);
+  }
+
+  /** The top of the multi-module build that lists {@code module}, or {@code module} itself. */
+  static Path buildRoot(Path module) {
+    Path root = module.toAbsolutePath().normalize();
+    for (int depth = 0; depth < MAX_DEPTH && root.getParent() != null; depth++) {
+      Path parent = root.getParent();
+      Path name = root.getFileName();
+      if (name == null || !listsModule(parent, name.toString())) {
+        break;
+      }
+      root = parent;
+    }
+    return root;
+  }
+
+  private static boolean listsModule(Path folder, String name) {
+    for (String build : List.of("pom.xml", "settings.gradle", "settings.gradle.kts")) {
+      Path file = folder.resolve(build);
+      try {
+        if (Files.isRegularFile(file) && Files.size(file) <= MAX_SIZE) {
+          String text = Files.readString(file, StandardCharsets.UTF_8);
+          if (build.equals("pom.xml") ? text.contains("<module>" + name + "</module>")
+              : text.contains("\"" + name + "\"") || text.contains("'" + name + "'")
+                  || text.contains(":" + name + "\"") || text.contains(":" + name + "'")) {
+            return true;
+          }
+        }
+      } catch (IOException e) {
+        // Unreadable: not a build that lists the module.
+      }
+    }
+    return false;
+  }
+
+  private static List<Leftover> find(Path root, Path shownFrom, String tool) throws IOException {
     List<Found> files = new ArrayList<>();
     for (Path file : projectFiles(root, name -> kind(name) != null)) {
       files.add(new Found(file, kind(name(file))));
     }
     files.sort(Comparator.comparing(Found::file));
     List<Leftover> found = new ArrayList<>();
+    Path from = shownFrom.toAbsolutePath().normalize();
     for (Found each : files) {
-      String shown = root.relativize(each.file()).toString().replace('\\', '/');
+      String shown = from.relativize(each.file().toAbsolutePath().normalize()).toString()
+          .replace('\\', '/');
       String text;
       try {
         text = Files.readString(each.file(), StandardCharsets.UTF_8);
@@ -649,15 +697,24 @@ final class ImportLeftovers {
     int blockIndent = -1;
     String pendingKey = null;
     int pendingLine = 0;
+    // A list value: its key, line and items, reported once its last item is read.
+    String listKey = null;
+    int listLine = 0;
+    List<String> listItems = new ArrayList<>();
     for (int i = 0; i < lines.size(); i++) {
       String line = lines.get(i);
+      String trimmed = line.strip();
+      boolean item = trimmed.startsWith("-") && !line.startsWith("---");
+      if (listKey != null && !item && !trimmed.isEmpty() && !trimmed.startsWith("#")) {
+        addSetting(file, listLine, listKey, String.join(", ", listItems), tool, found);
+        listKey = null;
+      }
       if (line.startsWith("---")) {
         levels.clear();
         blockIndent = -1;
         pendingKey = null;
         continue;
       }
-      String trimmed = line.strip();
       if (trimmed.isEmpty() || trimmed.startsWith("#")) {
         continue;
       }
@@ -666,8 +723,13 @@ final class ImportLeftovers {
         continue; // Inside a multi-line value (| or >).
       }
       blockIndent = -1;
-      if (pendingKey != null && trimmed.startsWith("-")) {
-        addSetting(file, pendingLine, pendingKey, "", tool, found); // A list value.
+      if (pendingKey != null && item) {
+        listKey = pendingKey;
+        listLine = pendingLine;
+        listItems.clear();
+      }
+      if (listKey != null && item) {
+        listItems.add(trimmed.substring(1).strip());
       }
       pendingKey = null;
       Matcher matcher = YAML_KEY.matcher(line);
@@ -692,6 +754,9 @@ final class ImportLeftovers {
         }
         addSetting(file, i + 1, full, value, tool, found);
       }
+    }
+    if (listKey != null) {
+      addSetting(file, listLine, listKey, String.join(", ", listItems), tool, found);
     }
   }
 
@@ -755,6 +820,10 @@ final class ImportLeftovers {
       case "schemas", "default-schema", "default-schema-name" -> "schemas";
       default -> null;
     };
+    if ("locations".equals(replacement) && value.contains("{vendor}")) {
+      return "use " + base + "locations instead, one folder per database: Migrax doesn't "
+          + "expand {vendor}";
+    }
     return replacement == null ? "remove it" : "use " + base + replacement + " instead";
   }
 

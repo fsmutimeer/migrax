@@ -14,6 +14,18 @@ All notable changes to Migrax are listed here. The format follows
 
 ### Fixed
 
+- Reading the entities with Hibernate used the application's `hibernate.dialect` even when it
+  is for another database (an application that also runs on H2 names H2): PostgreSQL migrations
+  got `tinyint` columns and failed. The target database's Hibernate dialect is used, with a
+  warning.
+- `@NotBlank` and `@NotEmpty` make a column NOT NULL on Hibernate 6.5 and later, as Hibernate
+  itself does when it creates the tables; only `@NotNull` did.
+- `import flyway` on a project where Hibernate's `ddl-auto` created the tables and Flyway only
+  changed them writes the current schema as a baseline migration
+  (`B<version>__migrax_baseline.sql`). Before, a new database had no migration that created
+  the tables.
+- The import's list of what is left of the old tool also covers the other modules of a
+  multi-module build, and explains that Flyway's `{vendor}` in `locations` has no equivalent.
 - On PostgreSQL, SQL Server, Oracle and the other databases that don't create an index for a
   foreign key themselves, an index named like its foreign key is read like any other index.
   The `import` baseline missed these indexes, so a new database had the foreign keys without

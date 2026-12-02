@@ -47,10 +47,13 @@ final class ImportCommand implements Command {
   public String description() {
     return """
         flyway: records every migration in flyway_schema_history as applied, so Migrax
-        continues where Flyway stopped; V*__, B*__ and R__ files keep working.
+        continues where Flyway stopped; V*__, B*__ and R__ files keep working. When the
+        Flyway files don't create the tables (Hibernate made them), it also writes the
+        current schema as a baseline migration, B<version>__migrax_baseline.sql.
         liquibase: writes a baseline migration with the current schema and records it.
         Then it lists the dependencies, build plugins and settings of Flyway or Liquibase
-        still in the project, each with its file and line, so you can remove them.
+        still in the project or in other modules of its build, each with its file and line,
+        so you can remove them.
         With entities, it also saves the snapshot: the entities, as far as the database
         has them. The next 'migrax generate' then writes only what the database lacks and
         later entity changes; it never undoes what the database has in its own way.
@@ -100,11 +103,18 @@ final class ImportCommand implements Command {
     long pending;
     try (Connection connection = project.connect()) {
       // Read before anything is written, so a failure leaves no half-done import.
+      if (dialect != null) {
+        // The import may write the database's names into a baseline migration (always for
+        // Liquibase; for Flyway when its files don't create the tables), and that can't be
+        // told before the history is read: names a migration can't hold refuse the import.
+        Names.check(DatabaseSchemaReader.readAsIs(connection, schema), "the database");
+      }
       if (entities != null && !keptSnapshot) {
         adoption = adoption(project, connection, dialect, entities, schema);
       }
       report = source.equals("flyway")
-          ? Importer.flyway(connection, folder, args.option("--table"))
+          ? Importer.flyway(connection, dialect, folder, args.option("--table"), schema,
+              entities)
           : Importer.liquibase(connection, dialect, folder, name, schema, entities,
               changelogRows(project));
       pending = context.migrationRunner().statusOf(connection, project.migrationsToRun(true))
@@ -136,11 +146,12 @@ final class ImportCommand implements Command {
       out.println("Kept the existing snapshot " + project.display(project.snapshot()) + ".");
     }
     String tool = source.equals("flyway") ? "Flyway" : "Liquibase";
-    List<ImportLeftovers.Leftover> leftovers = ImportLeftovers.find(project.root(), source);
+    List<ImportLeftovers.Leftover> leftovers =
+        ImportLeftovers.findInBuild(project.root(), source);
     if (leftovers.isEmpty()) {
       out.println("Found no " + tool + " dependency or setting in the build files and "
-          + "application settings under the project folder. Dependencies added by a parent POM "
-          + "or a shared build script are not checked.");
+          + "application settings of this project and the modules of its build. Dependencies "
+          + "added by a POM or script outside this build are not checked.");
       out.println("Next: " + generate);
     } else {
       out.println(tool + " is still in the project. Remove it so that only Migrax migrates "

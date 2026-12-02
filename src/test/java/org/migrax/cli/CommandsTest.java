@@ -989,6 +989,11 @@ class CommandsTest {
     Result again = cli("import", "flyway");
     assertEquals(0, again.code(), again.all());
     assertTrue(again.out().contains("Saved .migrax/snapshot.json"), again.out());
+    assertFalse(again.out().contains("The Flyway files don't create"), again.out());
+    try (Stream<Path> files = Files.list(migrations())) {
+      assertTrue(files.noneMatch(f -> f.getFileName().toString().startsWith("B")),
+          "the Flyway files create every table: no baseline");
+    }
     Result generate = cli("generate");
     assertEquals(0, generate.code(), generate.all());
     assertTrue(generate.out().contains("create table sample_entity"), generate.out());
@@ -1019,6 +1024,92 @@ class CommandsTest {
     Result migrate = cli("migrate");
     assertEquals(0, migrate.code(), migrate.all());
     assertFalse(migrate.out().contains("Applying migration"), migrate.out());
+  }
+
+  @Test
+  void aFlywayImportWritesABaselineWhenHibernateMadeTheTables() throws Exception {
+    // Found on Apache HertzBeat 1.9.1: Hibernate's ddl-auto creates the tables, Flyway (baseline
+    // on migrate at 1) only changes them, so no Flyway file creates the schema.
+    setUp();
+    existingDatabaseWithoutMigrations();
+    execute("ALTER TABLE sample_entity ADD COLUMN note VARCHAR(20)");
+    Files.createDirectories(migrations());
+    Files.writeString(migrations().resolve("V150__seed.sql"),
+        "INSERT INTO sample_entity (name) VALUES ('first');\n");
+    Files.writeString(migrations().resolve("V160__note.sql"),
+        "ALTER TABLE sample_entity ADD COLUMN note VARCHAR(20);\n");
+    execute("CREATE TABLE \"flyway_schema_history\" (\"installed_rank\" INT, \"version\" "
+        + "VARCHAR(50), \"type\" VARCHAR(20), \"script\" VARCHAR(1000), \"success\" BOOLEAN)");
+    execute("INSERT INTO \"flyway_schema_history\" VALUES (1, '1', 'BASELINE', "
+        + "'<< Flyway Baseline >>', TRUE), (2, '150', 'SQL', 'V150__seed.sql', TRUE), "
+        + "(3, '160', 'SQL', 'V160__note.sql', TRUE)");
+
+    Result imported = cli("import", "flyway");
+    assertEquals(0, imported.code(), imported.all());
+    assertTrue(imported.out().contains("The Flyway files don't create 1 of the database's "
+        + "tables (sample_entity)"), imported.out());
+    assertTrue(imported.out().contains("extensions, other sequences): V150__seed.sql."),
+        imported.out());
+    Path baseline = migrations().resolve("B160__migrax_baseline.sql");
+    assertTrue(Files.readString(baseline).contains("CREATE TABLE sample_entity"));
+    assertTrue(cli("status").out().contains("\n3 applied."), cli("status").out());
+    Result generate = cli("generate");
+    assertTrue(generate.out().contains("No changes detected."), generate.out());
+
+    // A new database runs the baseline instead of the Flyway file it covers.
+    String fresh = "jdbc:h2:mem:commands_" + (++databases) + ";DB_CLOSE_DELAY=-1";
+    Result migrate = cli("migrate", "--url", fresh);
+    assertEquals(0, migrate.code(), migrate.all());
+    assertTrue(migrate.out().contains("Applying migration 'B160__migrax_baseline.sql'"),
+        migrate.out());
+    assertFalse(migrate.out().contains("V160__note.sql'..."), migrate.out());
+    try (var connection = java.sql.DriverManager.getConnection(fresh);
+         var rows = connection.createStatement().executeQuery(
+             "SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS WHERE LOWER(COLUMN_NAME) = 'note'")) {
+      rows.next();
+      assertEquals(1, rows.getInt(1), "the baseline has the column the Flyway file added");
+    }
+  }
+
+  @Test
+  void anImportRefusesDatabaseNamesAMigrationCannotHold() throws Exception {
+    setUp();
+    existingDatabaseWithoutMigrations();
+    // A line break would end a comment in the baseline; the rest would run as SQL.
+    execute("CREATE TABLE \"a\nDROP TABLE victim;--\" (id INT)");
+    execute("CREATE TABLE DATABASECHANGELOG (ID VARCHAR(255), AUTHOR VARCHAR(255))");
+
+    Result refused = cli("import", "liquibase");
+    assertEquals(1, refused.code(), refused.all());
+    assertTrue(refused.err().contains("MXE118"), refused.err());
+    assertFalse(Files.exists(migrations().resolve("0001_liquibase_baseline.sql")),
+        "nothing written");
+  }
+
+  @Test
+  void flywayFilesThatRenameOrUsePlaceholdersStillCreateTheirTables() throws Exception {
+    setUp();
+    Files.createDirectories(migrations());
+    Files.writeString(migrations().resolve("V1__init.sql"), """
+        CREATE TABLE old_orders (id INT);
+        ALTER TABLE old_orders RENAME TO orders;
+        CREATE TABLE ${prefix}_audit (id INT);
+        CREATE TABLE "line item" (id INT);
+        """);
+    Files.writeString(migrations().resolve("V2__more.sql"), "CREATE TABLE more (id INT);\n");
+    execute("CREATE TABLE orders (id INT)");
+    execute("CREATE TABLE shop_audit (id INT)");
+    execute("CREATE TABLE \"line item\" (id INT)");
+    execute("CREATE TABLE more (id INT)");
+    execute("CREATE TABLE \"flyway_schema_history\" (\"installed_rank\" INT, \"version\" "
+        + "VARCHAR(50), \"type\" VARCHAR(20), \"script\" VARCHAR(1000), \"success\" BOOLEAN)");
+    execute("INSERT INTO \"flyway_schema_history\" VALUES (1, '1', 'SQL', 'V1__init.sql', TRUE), "
+        + "(2, '2', 'SQL', 'V2__more.sql', TRUE)");
+
+    Result imported = cli("import", "flyway");
+    assertEquals(0, imported.code(), imported.all());
+    assertFalse(imported.out().contains("The Flyway files don't create"), imported.out());
+    assertFalse(Files.exists(migrations().resolve("B2__migrax_baseline.sql")));
   }
 
   @Test

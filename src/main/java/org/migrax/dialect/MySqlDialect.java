@@ -80,6 +80,16 @@ public class MySqlDialect extends AbstractDialect {
     return true;
   }
 
+  /** The databases whose Hibernate dialects MySQL, MariaDB and TiDB applications use. */
+  private static final Set<String> HIBERNATE_FAMILY = Set.of("mysql", "mariadb", "tidb");
+
+  /** MySQL, MariaDB and TiDB applications name each other's Hibernate dialects. */
+  @Override
+  public boolean usesHibernateDialect(String className, int hibernateMajor) {
+    return super.usesHibernateDialect(className, hibernateMajor)
+        || HibernateDialectNames.named(className, HIBERNATE_FAMILY);
+  }
+
   /**
    * Hibernate 5's unversioned MySQLDialect describes very old servers; its resolver picks
    * MySQL8Dialect for current ones. Hibernate 5.0 to 5.2 don't have that class yet, so the newest

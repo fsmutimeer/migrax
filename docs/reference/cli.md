@@ -94,10 +94,12 @@ migrax import flyway|liquibase
 ```
 
 flyway: records every migration in flyway_schema_history as applied, so Migrax continues where
-Flyway stopped; `V*__`, `B*__` and `R__` files keep working. liquibase: writes a baseline
-migration with the current schema and records it. Then it lists the dependencies, build plugins
-and settings of Flyway or Liquibase still in the project, each with its file and line, so you
-can remove them.
+Flyway stopped; `V*__`, `B*__` and `R__` files keep working. When the Flyway files don't create
+the tables (Hibernate made them), it also writes the current schema as a baseline migration,
+`B<version>__migrax_baseline.sql`. liquibase: writes a baseline migration with the current
+schema and records it. Then it lists the dependencies, build plugins and settings of Flyway or
+Liquibase still in the project or in other modules of its build, each with its file and line,
+so you can remove them.
 With entities, it also saves the snapshot: the entities, as far as the database has them. The
 next `migrax generate` then writes only what the database lacks and later entity changes; it
 never undoes what the database has in its own way. Differences between the entities and the

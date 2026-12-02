@@ -458,6 +458,22 @@ public interface Dialect {
   }
 
   /**
+   * Whether an application's {@code hibernate.dialect} class works for this database: one of
+   * {@link #hibernateDialects(int)} under another version, or (in the MySQL and PostgreSQL
+   * families) a dialect of a database this one is compatible with. Migrax replaces the
+   * application's dialect with this database's own only when this returns false and another
+   * Migrax database uses the class.
+   *
+   * @param className the Hibernate dialect class name
+   * @param hibernateMajor the running Hibernate's major version
+   * @return true when the class is for this database
+   * @since 0.20.1
+   */
+  default boolean usesHibernateDialect(String className, int hibernateMajor) {
+    return HibernateDialectNames.matches(className, hibernateDialects(hibernateMajor));
+  }
+
+  /**
    * The Hibernate dialect classes Migrax sets when it reads the entities with Hibernate, best
    * first: the first one Hibernate can load is used, else the last one (Hibernate 4: else
    * the project has to set {@code hibernate.dialect}). Empty leaves the project's own
