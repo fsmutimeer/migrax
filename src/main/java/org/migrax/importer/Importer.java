@@ -456,7 +456,8 @@ public final class Importer {
    * large table isn't counted.
    */
   private static boolean hasRows(Connection connection, String table) {
-    if (!table.matches("[\\w$.]{1,128}")) {
+    // A name, with its schema or not: never "..." from a changelog's comment or example.
+    if (!table.matches("[\\w$]{1,128}(?:\\.[\\w$]{1,128})?")) {
       return false;
     }
     String listed = listedName(connection, table);

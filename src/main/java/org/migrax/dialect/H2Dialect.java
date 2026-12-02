@@ -19,6 +19,10 @@ public final class H2Dialect extends AbstractDialect {
   /** Migration locks per database URL; shared by every instance. */
   private static final ConcurrentHashMap<String, ReentrantLock> LOCKS = new ConcurrentHashMap<>();
 
+  /** The names H2 makes up for unnamed constraints and their indexes. */
+  private static final java.util.regex.Pattern MADE_UP_NAME = java.util.regex.Pattern.compile(
+      "(?i)(?:CONSTRAINT|PRIMARY_KEY|CONSTRAINT_INDEX)_[0-9A-F]+(?:_[0-9]+)?");
+
   private static final Set<String> RESERVED = Set.of(
       "_rowid_", "array", "asymmetric", "authorization", "both", "cast", "current_catalog",
       "current_path", "current_role", "current_schema", "day", "groups", "hour", "if", "ilike",
@@ -187,6 +191,15 @@ public final class H2Dialect extends AbstractDialect {
       @Override
       public boolean indexesForeignKeys() {
         return true;
+      }
+
+      /**
+       * CONSTRAINT_B, PRIMARY_KEY_8, CONSTRAINT_INDEX_9 and the like; past a few per table H2
+       * adds a number (CONSTRAINT_3A36D885_0).
+       */
+      @Override
+      public boolean generatedName(String name) {
+        return name != null && MADE_UP_NAME.matcher(name).matches();
       }
 
       @Override

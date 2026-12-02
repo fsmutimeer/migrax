@@ -704,8 +704,7 @@ final class Project implements AutoCloseable {
   private Dialect confirmedByServer(Dialect fromUrl) throws Exception {
     String recorded = SnapshotStore.dialect(snapshot());
     if (recorded != null) {
-      Dialect same = Dialects.byName(recorded);
-      return fromUrl.getClass().isInstance(same) ? same : fromUrl;
+      return recordedOrUrl(fromUrl, Dialects.byName(recorded));
     }
     String hibernate = hibernateSettings().get("hibernate.dialect");
     if (hibernate != null) {
@@ -731,6 +730,16 @@ final class Project implements AutoCloseable {
       }
     }
     return serverDialect;
+  }
+
+  /**
+   * The dialect the snapshot recorded when it is of the URL's family, either way: a driver
+   * also reaches the related databases (hawkBit points one database's driver at its sibling),
+   * so the recorded dialect tells which server it is.
+   */
+  static Dialect recordedOrUrl(Dialect fromUrl, Dialect recorded) {
+    return fromUrl.getClass().isInstance(recorded) || recorded.getClass().isInstance(fromUrl)
+        ? recorded : fromUrl;
   }
 
   /** The dialect the server reported, asked once per command. */

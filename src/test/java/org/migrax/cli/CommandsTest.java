@@ -1104,9 +1104,9 @@ class CommandsTest {
     // Found on ThingsBoard and Apache Ranger: the schema comes from the application's own SQL.
     setUp();
     existingDatabaseWithoutMigrations();
-    // Named: H2's own names for unnamed constraints (CONSTRAINT_B) collide when written out.
-    execute("CREATE TABLE audit_log (id INT, entry VARCHAR(200), "
-        + "CONSTRAINT pk_audit_log PRIMARY KEY (id))");
+    // Unnamed keys: H2 names them itself (CONSTRAINT_B); written out, those names collided.
+    execute("CREATE TABLE audit_log (id INT PRIMARY KEY, entry VARCHAR(200) UNIQUE, "
+        + "parent_id INT REFERENCES audit_log (id), CHECK (id > 0))");
 
     Result imported = cli("import", "database");
     assertEquals(0, imported.code(), imported.all());
@@ -1117,6 +1117,7 @@ class CommandsTest {
     assertFalse(imported.out().contains("is still in the project"), imported.out());
     String baseline = Files.readString(migrations().resolve("0001_database_baseline.sql"));
     assertTrue(baseline.contains("CREATE TABLE audit_log"), baseline);
+    assertFalse(baseline.toUpperCase(java.util.Locale.ROOT).contains("CONSTRAINT_"), baseline);
     Result generate = cli("generate");
     assertTrue(generate.out().contains("No changes detected."), generate.out());
 
@@ -1289,7 +1290,9 @@ class CommandsTest {
         + "DESCRIPTION VARCHAR(255))");
     execute("INSERT INTO DATABASECHANGELOG VALUES "
         + "('1', 'team', 'createTable tableName=sample_entity; loadData tableName=roles'), "
-        + "('2', 'team', 'insert tableName=settings'), ('3', 'team', 'sql')");
+        + "('2', 'team', 'insert tableName=settings'), ('3', 'team', 'sql'), "
+        // A placeholder, as in a changeset's description of an example: no table to look into.
+        + "('4', 'team', 'loadData tableName=...')");
     execute("CREATE TABLE roles (name VARCHAR(20))");
     execute("INSERT INTO roles VALUES ('ADMIN')");
     execute("CREATE TABLE settings (name VARCHAR(20))");

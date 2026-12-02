@@ -185,6 +185,9 @@ public final class HsqldbDialect extends AbstractDialect {
   private static final Pattern QUALIFIER = Pattern.compile(
       "\"?[A-Za-z_][A-Za-z0-9_$]*\"?\\.\"?[A-Za-z_][A-Za-z0-9_$]*\"?\\.(?=[\"A-Za-z_])");
 
+  /** The names HyperSQL makes up for unnamed constraints and their indexes. */
+  private static final Pattern MADE_UP = Pattern.compile("(?i)SYS_(?:PK|FK|CT|AC|IDX)_\\w+");
+
   /** Checks in {@code INFORMATION_SCHEMA}, comments in its {@code SYSTEM_COMMENTS}. */
   @Override
   public SchemaCatalog schemaCatalog() {
@@ -193,6 +196,12 @@ public final class HsqldbDialect extends AbstractDialect {
       @Override
       public boolean indexesForeignKeys() {
         return true;
+      }
+
+      /** SYS_PK_10092, SYS_FK_10093, SYS_CT_10094, SYS_IDX_SYS_FK_10093_10097 and the like. */
+      @Override
+      public boolean generatedName(String name) {
+        return name != null && MADE_UP.matcher(name).matches();
       }
 
       @Override

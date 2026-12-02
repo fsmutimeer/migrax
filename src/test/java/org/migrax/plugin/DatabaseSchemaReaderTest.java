@@ -16,6 +16,8 @@ import java.util.Set;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DatabaseSchemaReaderTest {
@@ -46,6 +48,88 @@ class DatabaseSchemaReaderTest {
       assertEquals(List.of("\"(a); DROP TABLE t; --)\""), index.columns());
       assertEquals("CREATE INDEX idx_t_odd ON t (\"(a); DROP TABLE t; --)\")",
           new PostgresDialect().render(new org.migrax.ops.AddIndex("t", index)));
+    }
+  }
+
+  @Test
+  void aMigrationHistoryTableUnderAnotherNameIsNoApplicationTable() throws Exception {
+    // Found on Eclipse hawkBit: its history table is schema_version.
+    try (var connection = DriverManager.getConnection("jdbc:h2:mem:renamed_history");
+         var statement = connection.createStatement()) {
+      statement.execute("CREATE TABLE SCHEMA_VERSION (INSTALLED_RANK INT PRIMARY KEY, "
+          + "VERSION VARCHAR(50), DESCRIPTION VARCHAR(200), TYPE VARCHAR(20), "
+          + "SCRIPT VARCHAR(1000), CHECKSUM INT, INSTALLED_BY VARCHAR(100), "
+          + "INSTALLED_ON TIMESTAMP, EXECUTION_TIME INT, SUCCESS BOOLEAN)");
+      // One column more: an application's own table.
+      statement.execute("CREATE TABLE RELEASES (INSTALLED_RANK INT PRIMARY KEY, "
+          + "VERSION VARCHAR(50), DESCRIPTION VARCHAR(200), TYPE VARCHAR(20), "
+          + "SCRIPT VARCHAR(1000), CHECKSUM INT, INSTALLED_BY VARCHAR(100), "
+          + "INSTALLED_ON TIMESTAMP, EXECUTION_TIME INT, SUCCESS BOOLEAN, NOTES VARCHAR(10))");
+      var model = DatabaseSchemaReader.read(connection);
+      assertNull(model.table("schema_version"));
+      assertNotNull(model.table("releases"));
+    }
+  }
+
+  @Test
+  void generatedConstraintNamesAreReplacedWhenReadAsTheyAre() throws Exception {
+    for (String database : List.of("h2", "hsqldb")) {
+      String url = "jdbc:" + database + ":mem:generated_names";
+      try (var connection = DriverManager.getConnection(url, "SA", "");
+           var statement = connection.createStatement()) {
+        statement.execute("CREATE TABLE P (ID INT PRIMARY KEY)");
+        statement.execute("CREATE TABLE Q (ID INT PRIMARY KEY)");
+        // Two keys on one column, a unique pair, a check, and keys on user.profile_id and
+        // user_profile.id, whose names fk_user_profile_id would collide.
+        statement.execute("CREATE TABLE NODE (ID INT PRIMARY KEY, CODE VARCHAR(10), "
+            + "A INT REFERENCES P (ID), CHECK (ID > 0), UNIQUE (CODE, A))");
+        statement.execute("ALTER TABLE NODE ADD FOREIGN KEY (A) REFERENCES Q (ID)");
+        statement.execute("CREATE TABLE \"USER\" (ID INT PRIMARY KEY, "
+            + "PROFILE_ID INT REFERENCES P (ID))");
+        statement.execute("CREATE TABLE USER_PROFILE (ID INT PRIMARY KEY REFERENCES P (ID))");
+        // Ten unnamed keys: past a few, H2 adds a number to its names (CONSTRAINT_3A36D885_0).
+        StringBuilder many = new StringBuilder("CREATE TABLE M (ID INT PRIMARY KEY");
+        for (int i = 0; i < 10; i++) {
+          many.append(", C").append(i).append(" INT REFERENCES P (ID)");
+        }
+        statement.execute(many + ")");
+        var source = DatabaseSchemaReader.readAsIs(connection, null);
+        var node = source.table("node");
+        assertNull(node.primaryKey().constraintName(), database);
+        assertEquals(List.of("fk_node_a", "fk_node_a_2"),
+            node.foreignKeys().stream().map(SchemaModel.ForeignKey::name).sorted().toList(),
+            database);
+        assertEquals(1, node.checks().size(), database);
+        assertTrue(node.checks().get(0).name().startsWith("ck_node_"), database);
+        assertTrue(node.indexes().stream().anyMatch(i -> i.name().equals("uk_node_code_a")),
+            database + " " + node.indexes());
+        assertEquals(List.of("fk_user_profile_id", "fk_user_profile_id_2"),
+            java.util.stream.Stream.concat(source.table("user").foreignKeys().stream(),
+                    source.table("user_profile").foreignKeys().stream())
+                .map(SchemaModel.ForeignKey::name).sorted().toList(), database);
+        for (SchemaModel.Table table : source.tables()) {
+          java.util.stream.Stream.of(table.foreignKeys().stream().map(k -> k.name()),
+                  table.indexes().stream().map(i -> i.name()),
+                  table.checks().stream().map(c -> c.name()))
+              .flatMap(names -> names)
+              .forEach(name -> assertFalse(name.toUpperCase(java.util.Locale.ROOT)
+                  .matches("(SYS|CONSTRAINT|PRIMARY_KEY)_.*"), database + " " + name));
+        }
+        // Written out, the names run on a new database without colliding.
+        var dialect = Dialects.byName(database);
+        try (var fresh = DriverManager.getConnection(url + "_fresh", "SA", "");
+             var create = fresh.createStatement()) {
+          var empty = new SchemaModel(List.of());
+          for (var operation : dialect.prepare(new DiffEngine().diff(empty, source), empty,
+              source)) {
+            for (String sql : dialect.render(operation).split(";\n")) {
+              create.execute(sql);
+            }
+          }
+          assertEquals(List.of(), new DiffEngine().diff(
+              DatabaseSchemaReader.readAsIs(fresh, null), source), database);
+        }
+      }
     }
   }
 

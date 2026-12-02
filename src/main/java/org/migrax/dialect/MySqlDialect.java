@@ -465,6 +465,12 @@ public class MySqlDialect extends AbstractDialect {
       return schema == null || schema.isBlank() ? connection.getCatalog() : schema.trim();
     }
 
+    /** A UNIQUE KEY is a unique index named by the index. */
+    @Override
+    public boolean uniqueKeysAreIndexes() {
+      return true;
+    }
+
     /** MariaDB and TiDB list sequences as tables; MySQL has none. */
     @Override
     public List<String> sequencesIn(Connection connection, String catalog, String schema)
@@ -499,6 +505,24 @@ public class MySqlDialect extends AbstractDialect {
         Log.debug("No sequences listed as tables: {}", e.getMessage());
       }
       return found;
+    }
+
+    /**
+     * Every column's type as the database declares it ({@code COLUMN_TYPE}: {@code tinyint(1)},
+     * {@code char(1)}, {@code text}, {@code bigint(20) unsigned}, {@code enum(...)}), which MySQL,
+     * MariaDB and TiDB all take back as it is; the general types would write {@code bit(1)},
+     * {@code varchar(1)} and {@code longtext} instead.
+     */
+    @Override
+    public java.util.Map<String, String> exactColumnTypes(Connection connection, String schema,
+                                                String table) {
+      java.util.Map<String, String> types = new java.util.LinkedHashMap<>();
+      for (String[] row : query(connection, "SELECT COLUMN_NAME, COLUMN_TYPE FROM "
+          + "information_schema.COLUMNS WHERE TABLE_SCHEMA = COALESCE(?, DATABASE()) "
+          + "AND TABLE_NAME = ?", schema, table)) {
+        types.put(row[0], row[1]);
+      }
+      return types;
     }
 
     @Override

@@ -96,8 +96,11 @@ public final class DatabaseSchemaReader {
     Set<String> keptIndexes = new java.util.HashSet<>();
     for (String name : names) {
       if (!isHibernateHelperTable(name, names)) {
-        tables.add(readTable(metadata, schemaCatalog, catalog, schema, name, exact, asIs,
-            keptIndexes));
+        SchemaModel.Table table = readTable(metadata, schemaCatalog, catalog, schema, name,
+            exact, asIs, keptIndexes);
+        if (!isRenamedHistoryTable(table)) {
+          tables.add(table);
+        }
       }
     }
     tables = withChecksAndComments(connection, schemaCatalog, catalog, schema, tables);
@@ -110,11 +113,90 @@ public final class DatabaseSchemaReader {
     for (SchemaModel.Table table : tables) {
       SchemaModel.Table folded = foldUniqueIndexes(upperCase ? lowerCaseNames(table) : table,
           keptIndexes, asIs);
-      normalized.add(keepCapitals ? withNames(folded, DatabaseSchemaReader::exactIfCapitals)
-          : folded);
+      SchemaModel.Table named = keepCapitals
+          ? withNames(folded, DatabaseSchemaReader::exactIfCapitals) : folded;
+      normalized.add(named);
+    }
+    if (asIs) {
+      normalized = ownNames(normalized, schemaCatalog);
     }
     normalized.sort(Comparator.comparing(SchemaModel.Table::name));
     return new SchemaModel(normalized);
+  }
+
+  /** The columns of the migration history table that 'migrax import flyway' reads. */
+  private static final Set<String> HISTORY_COLUMNS = Set.of("installed_rank", "version",
+      "description", "type", "script", "checksum", "installed_by", "installed_on",
+      "execution_time", "success");
+
+  /**
+   * A migration history table kept under another name than the usual one (hawkBit's
+   * {@code schema_version}), told by its exact columns: like the usual one, it is no table of the
+   * application's.
+   */
+  private static boolean isRenamedHistoryTable(SchemaModel.Table table) {
+    return table.columns().size() == HISTORY_COLUMNS.size() && table.columns().stream()
+        .allMatch(c -> HISTORY_COLUMNS.contains(c.name().toLowerCase(java.util.Locale.ROOT)));
+  }
+
+  /**
+   * The tables read as they are, with the names the database made up for unnamed constraints
+   * and indexes ({@link SchemaCatalog#generatedName}) replaced: written into a baseline, they
+   * would collide with the next name the database makes up. A primary key goes without a name
+   * (the SQL names it after its table); keys and indexes get names from their table and columns,
+   * checks from their table and condition. The names are unique in the whole schema, as the
+   * database wants them, and at most 128 characters long.
+   */
+  private static List<SchemaModel.Table> ownNames(List<SchemaModel.Table> tables,
+                                                  SchemaCatalog catalog) {
+    Set<String> used = new java.util.HashSet<>();
+    for (SchemaModel.Table table : tables) {
+      table.foreignKeys().stream().map(SchemaModel.ForeignKey::name)
+          .filter(name -> name != null && !catalog.generatedName(name))
+          .forEach(name -> used.add(name.toLowerCase(java.util.Locale.ROOT)));
+      table.indexes().stream().map(SchemaModel.Index::name)
+          .filter(name -> name != null && !catalog.generatedName(name))
+          .forEach(name -> used.add(name.toLowerCase(java.util.Locale.ROOT)));
+      table.checks().stream().map(SchemaModel.Check::name)
+          .filter(name -> name != null && !catalog.generatedName(name))
+          .forEach(name -> used.add(name.toLowerCase(java.util.Locale.ROOT)));
+    }
+    List<SchemaModel.Table> named = new ArrayList<>();
+    for (SchemaModel.Table table : tables) {
+      String t = table.name();
+      SchemaModel.PrimaryKey primaryKey = table.primaryKey();
+      if (primaryKey != null && catalog.generatedName(primaryKey.constraintName())) {
+        primaryKey = new SchemaModel.PrimaryKey(primaryKey.columns(), null);
+      }
+      List<SchemaModel.ForeignKey> keys = table.foreignKeys().stream()
+          .map(key -> catalog.generatedName(key.name()) ? key.withName(
+              unused("fk_" + t + "_" + String.join("_", key.columns()), used)) : key)
+          .toList();
+      List<SchemaModel.Index> indexes = table.indexes().stream()
+          .map(index -> catalog.generatedName(index.name()) ? index.withName(
+              unused((index.unique() ? "uk_" : "ix_") + t + "_"
+                  + String.join("_", index.columns()), used)) : index)
+          .toList();
+      List<SchemaModel.Check> checks = table.checks().stream()
+          .map(check -> catalog.generatedName(check.name()) ? new SchemaModel.Check(
+              unused(SchemaModel.checkConstraintName(t, check.expression()), used),
+              check.expression()) : check)
+          .toList();
+      named.add(new SchemaModel.Table(t, table.columns(), primaryKey, indexes, keys, checks,
+          table.comment()));
+    }
+    return named;
+  }
+
+  /** The name, or with _2, _3... after it when taken; at most 128 characters. */
+  private static String unused(String wanted, Set<String> used) {
+    String base = wanted.length() <= 128 ? wanted : wanted.substring(0, 115) + "_"
+        + String.format(java.util.Locale.ROOT, "%08x", wanted.hashCode());
+    String name = base;
+    for (int n = 2; !used.add(name.toLowerCase(java.util.Locale.ROOT)); n++) {
+      name = base + "_" + n;
+    }
+    return name;
   }
 
   /**
@@ -757,7 +839,8 @@ public final class DatabaseSchemaReader {
           && columns.equals(orderedPrimaryKey)) {
         continue;
       }
-      if (asIs && definition != null) {
+      if (asIs && (definition != null || (unique.getOrDefault(entry.getKey(), false)
+          && schemaCatalog.uniqueKeysAreIndexes()))) {
         // The names as read: only databases that keep unquoted names lower case describe their
         // indexes, so lowerCaseNames never changes them before foldUniqueIndexes looks them up.
         kept.add(table + "." + entry.getKey());
