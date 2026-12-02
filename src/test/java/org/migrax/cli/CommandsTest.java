@@ -1072,6 +1072,34 @@ class CommandsTest {
   }
 
   @Test
+  void aFlywayImportRunAgainSavesTheHistoryOfItsEarlierBaseline() throws Exception {
+    setUp();
+    existingDatabaseWithoutMigrations();
+    Files.createDirectories(migrations());
+    Files.writeString(migrations().resolve("V160__note.sql"),
+        "ALTER TABLE sample_entity ADD COLUMN note VARCHAR(20);\n");
+    execute("ALTER TABLE sample_entity ADD COLUMN note VARCHAR(20)");
+    // Not applied yet: the first import saves no snapshot.
+    Files.writeString(migrations().resolve("V170__later.sql"), "CREATE TABLE later (id INT);\n");
+    execute("CREATE TABLE \"flyway_schema_history\" (\"installed_rank\" INT, \"version\" "
+        + "VARCHAR(50), \"type\" VARCHAR(20), \"script\" VARCHAR(1000), \"success\" BOOLEAN)");
+    execute("INSERT INTO \"flyway_schema_history\" VALUES (1, '1', 'BASELINE', "
+        + "'<< Flyway Baseline >>', TRUE), (2, '160', 'SQL', 'V160__note.sql', TRUE)");
+
+    Result first = cli("import", "flyway");
+    assertEquals(0, first.code(), first.all());
+    assertTrue(first.out().contains("Wrote B160__migrax_baseline.sql"), first.out());
+    assertTrue(first.out().contains("not applied yet, so no snapshot"), first.out());
+    assertEquals(0, cli("migrate").code());
+
+    Result again = cli("import", "flyway");
+    assertEquals(0, again.code(), again.all());
+    assertTrue(again.out().contains("Saved .migrax/snapshot.json"), again.out());
+    assertTrue(Files.exists(project.resolve(".migrax/history/B160__migrax_baseline.json")),
+        "the baseline's history snapshot is saved on the second run");
+  }
+
+  @Test
   void anImportRefusesDatabaseNamesAMigrationCannotHold() throws Exception {
     setUp();
     existingDatabaseWithoutMigrations();

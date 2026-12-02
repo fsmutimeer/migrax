@@ -178,6 +178,13 @@ class ProjectBuildTest {
     assertEquals(command, ProjectBuild.forCmd(command, false));
     List<String> exe = List.of("C:\\R&D\\mvn.exe", "a&b");
     assertEquals(exe, ProjectBuild.forCmd(exe, true));
+    // cmd.exe expands %NAME% even inside quotes, and %CMDCMDLINE% holds quotes: refused.
+    UsageException percent = org.junit.jupiter.api.Assertions.assertThrows(
+        UsageException.class,
+        () -> ProjectBuild.forCmd(List.of("C:\\%CMDCMDLINE%\\mvnw.cmd", "-q"), true));
+    assertTrue(percent.getMessage().contains("%CMDCMDLINE%"), percent.getMessage());
+    assertEquals(List.of("/home/a%b/mvnw", "-q"),
+        ProjectBuild.forCmd(List.of("/home/a%b/mvnw", "-q"), false));
   }
 
   @Test

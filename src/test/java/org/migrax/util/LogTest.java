@@ -42,4 +42,24 @@ class LogTest {
         out.toString(StandardCharsets.UTF_8));
     assertEquals("warning: table x\\u001b[2Jy" + nl, err.toString(StandardCharsets.UTF_8));
   }
+
+  @Test
+  void warnOnceWarnsOncePerKeyUntilTheSinkChanges() {
+    ByteArrayOutputStream err = new ByteArrayOutputStream();
+    PrintStream errStream = new PrintStream(err, true, StandardCharsets.UTF_8);
+    PrintStream out = new PrintStream(new ByteArrayOutputStream(), true, StandardCharsets.UTF_8);
+    Log.Sink previous = Log.setSink(Log.console(out, errStream, false));
+    try {
+      Log.warnOnce("a", "first");
+      Log.warnOnce("a", "again");
+      Log.warnOnce("b", "other");
+      Log.setSink(Log.console(out, errStream, false)); // A new command run.
+      Log.warnOnce("a", "next run");
+    } finally {
+      Log.setSink(previous);
+    }
+    String nl = System.lineSeparator();
+    assertEquals("warning: first" + nl + "warning: other" + nl + "warning: next run" + nl,
+        err.toString(StandardCharsets.UTF_8));
+  }
 }

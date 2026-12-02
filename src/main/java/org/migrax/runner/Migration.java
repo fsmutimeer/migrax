@@ -3,6 +3,7 @@ package org.migrax.runner;
 import org.migrax.api.JavaMigration;
 
 import java.io.IOException;
+import java.nio.charset.CharacterCodingException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -59,7 +60,15 @@ public record Migration(String version, Kind kind, String sql, String checksum,
     if (!Files.isRegularFile(file)) {
       throw new IllegalArgumentException("Migration is not a regular file: " + file);
     }
-    return ofSql(file.getFileName().toString(), Files.readString(file, StandardCharsets.UTF_8));
+    try {
+      return ofSql(file.getFileName().toString(),
+          Files.readString(file, StandardCharsets.UTF_8));
+    } catch (CharacterCodingException e) {
+      // Not kept as the cause: the decoder's message is only "Input length = 1".
+      throw new IllegalArgumentException("Migration " + file.getFileName() + " is not UTF-8: "
+          + "save it as UTF-8 (Migrax reads migration files as UTF-8, and its checksum is "
+          + "taken from that text).");
+    }
   }
 
   /** SQL migrations read from files. */

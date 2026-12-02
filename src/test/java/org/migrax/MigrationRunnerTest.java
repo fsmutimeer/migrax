@@ -164,6 +164,15 @@ class MigrationRunnerTest {
   }
 
   @Test
+  void aMigrationFileThatIsNotUtf8SaysSo() throws Exception {
+    Path migration = migrations.resolve("0001_latin1.sql");
+    Files.write(migration, new byte[] {'-', '-', ' ', (byte) 0xE9, '\n'});
+    IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
+        () -> org.migrax.runner.Migration.load(migration));
+    assertTrue(error.getMessage().contains("0001_latin1.sql is not UTF-8"), error.getMessage());
+  }
+
+  @Test
   void aMigrationTheDatabaseUndidRunsAgainAfterAFix() throws Exception {
     Path migration = migrations.resolve("0001_fixed.sql");
     Files.writeString(migration,

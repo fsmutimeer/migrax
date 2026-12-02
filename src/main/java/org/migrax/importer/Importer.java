@@ -140,7 +140,12 @@ public final class Importer {
     }
     int recorded = new MigrationRunner().markApplied(connection, dedupe(toRecord));
     if (baselineFile == null) {
-      return new Report(recorded, notes, null);
+      // Run again (after 'migrax migrate'): the baseline an earlier import wrote still gets its
+      // history snapshot with the snapshot saved now.
+      Path earlier = files.stream()
+          .filter(file -> file.getFileName().toString().endsWith("__migrax_baseline.sql"))
+          .reduce((a, b) -> b).orElse(null);
+      return new Report(recorded, notes, earlier);
     }
     writeBaseline(connection, dialect, baselineFile, schema, entities, "Baseline written by "
         + "the Flyway import on " + LocalDate.now() + ": the Flyway files don't create the "
@@ -169,11 +174,14 @@ public final class Importer {
   private static final String NAME = NAME_PART + "(?:\\s*\\.\\s*" + NAME_PART + ")*";
   /** Statements after which a table of that name exists: created, or renamed to it. */
   private static final List<Pattern> TABLE_MADE = List.of(
-      Pattern.compile("(?i)\\bCREATE\\s+(?:(?:GLOBAL|LOCAL)\\s+)?(?:(?:TEMPORARY|TEMP|UNLOGGED)"
-          + "\\s+)?TABLE\\s+(?:IF\\s+NOT\\s+EXISTS\\s+)?(" + NAME + ")"),
+      Pattern.compile("(?i)\\bCREATE\\s+(?:OR\\s+REPLACE\\s+)?(?:(?:GLOBAL|LOCAL)\\s+)?"
+          + "(?:(?:TEMPORARY|TEMP|UNLOGGED|VIRTUAL|CACHED|MEMORY|TEXT)\\s+)?TABLE\\s+"
+          + "(?:IF\\s+NOT\\s+EXISTS\\s+)?(" + NAME + ")"),
       Pattern.compile("(?i)\\bALTER\\s+TABLE\\s+(?:IF\\s+EXISTS\\s+)?(?:ONLY\\s+)?" + NAME
           + "\\s+RENAME\\s+TO\\s+(" + NAME + ")"),
       Pattern.compile("(?i)\\bRENAME\\s+TABLE\\s+" + NAME + "\\s+TO\\s+(" + NAME + ")"),
+      // Oracle: RENAME a TO b, at the start of a statement.
+      Pattern.compile("(?i)(?:^|;)\\s*RENAME\\s+" + NAME + "\\s+TO\\s+(" + NAME + ")"),
       Pattern.compile("(?i)\\bsp_rename\\s+N?'[^']+'\\s*,\\s*N?'([^']+)'(?!\\s*,\\s*N?'COLUMN')"));
   private static final Pattern NAME_PARTS = Pattern.compile(NAME_PART);
   /** Content a schema baseline doesn't carry: rows, and objects that aren't tables. */

@@ -285,7 +285,8 @@ public final class SqlScript {
       }
       if (quote != 0) {
         current.append(ch);
-        if (backslashEscapes && ch == '\\' && quote == '\'' && next != 0) {
+        // MySQL escapes with a backslash in "..." strings too.
+        if (backslashEscapes && ch == '\\' && (quote == '\'' || quote == '"') && next != 0) {
           current.append(next);
           i++;
         } else if (ch == quote) {

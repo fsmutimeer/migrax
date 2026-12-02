@@ -43,6 +43,9 @@ class LinterAndRenamesTest {
     assertEquals(Set.of(), codes(create, "mysql"));
     assertEquals(Set.of(), codes("CREATE TABLE files (data blob);", "cockroachdb"));
     assertEquals(Set.of("MX022"), codes("CREATE TABLE files (data blob);", "postgresql"));
+    // ThingsBoard: columnDefinition = "BINARY" written for H2.
+    assertEquals(Set.of("MX022"), codes("CREATE TABLE ota (data BINARY);", "postgresql"));
+    assertEquals(Set.of("MX022"), codes("CREATE TABLE ota (data varbinary(16));", "postgresql"));
   }
 
   @Test

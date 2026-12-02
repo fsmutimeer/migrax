@@ -20,6 +20,11 @@ final class Names {
   /** In SQL: control characters other than the line breaks and tabs databases write. */
   private static final Pattern SQL_CONTROL =
       Pattern.compile("[\\p{Cc}\\u2028\\u2029&&[^\\n\\r\\t]]");
+  /** {@code $$} or {@code $tag$}: a PostgreSQL dollar quote. */
+  private static final Pattern DOLLAR_QUOTE = Pattern.compile("\\$[A-Za-z_0-9]*\\$");
+  /** Lines SqlScript reads as a batch separator or a delimiter change, stripped. */
+  private static final Pattern SEPARATOR_LINE =
+      Pattern.compile("(?i)(?:GO(?:\\s+\\d+)?|/|DELIMITER\\s+\\S+.*)");
   /** The actions SQL allows after ON DELETE and ON UPDATE. */
   private static final List<String> ACTIONS =
       List.of("CASCADE", "SET NULL", "SET DEFAULT", "RESTRICT", "NO ACTION");
@@ -106,29 +111,60 @@ final class Names {
 
   /**
    * Whether SQL holds a control character (line breaks and tabs aside: PostgreSQL writes a
-   * CASE over several lines), or a {@code ;}, {@code --} or {@code /*} outside quotes, or ends
-   * inside quotes: it could end the statement or hide the rest.
+   * CASE over several lines), a dollar quote, a line Migrax's script splitter reads as a batch
+   * separator ({@code GO}, {@code /}, {@code DELIMITER}), or a {@code ;}, {@code --} or
+   * {@code /*} outside quotes, or ends inside quotes: it could end the statement or hide the
+   * rest. Quotes are read the ways the script splitter and the drivers read them (with or
+   * without backticks, brackets and backslash escapes); SQL that is unsafe in one of them is.
    */
-  private static boolean unsafe(String sql) {
-    if (SQL_CONTROL.matcher(sql).find()) {
+  static boolean unsafe(String sql) {
+    if (SQL_CONTROL.matcher(sql).find() || DOLLAR_QUOTE.matcher(sql).find()) {
       return true;
     }
-    char quote = 0;
-    for (int i = 0; i < sql.length(); i++) {
-      char c = sql.charAt(i);
-      if (quote != 0) {
-        // A doubled quote closes and opens again, which keeps it inside.
-        quote = c == quote ? 0 : quote;
-        continue;
-      }
-      char next = i + 1 < sql.length() ? sql.charAt(i + 1) : 0;
-      if (c == '\'' || c == '"') {
-        quote = c;
-      } else if (c == ';' || c == '-' && next == '-' || c == '/' && next == '*') {
+    for (String line : sql.split("\\R", -1)) {
+      // SqlScript strips every kind of white space, Unicode spaces too.
+      if (SEPARATOR_LINE.matcher(line.strip()).matches()) {
         return true;
       }
     }
-    return quote != 0;
+    return endsOrHides(sql, false, false, false) || endsOrHides(sql, true, false, false)
+        || endsOrHides(sql, true, true, false) || endsOrHides(sql, true, true, true);
+  }
+
+  /**
+   * One reading of {@code sql}: {@code ;}, {@code --} or {@code /*} outside quotes, or an
+   * unclosed quote. {@code allQuotes} also reads backticks and {@code [...]} as quotes, as the
+   * script splitter does; {@code backslash} lets a backslash escape the next character in a
+   * string, as MySQL (in '...' and "...") and PostgreSQL's E'...' strings do; {@code hash}
+   * reads {@code #} as MySQL's comment to the end of the line.
+   */
+  private static boolean endsOrHides(String sql, boolean allQuotes, boolean backslash,
+                                     boolean hash) {
+    char close = 0;
+    for (int i = 0; i < sql.length(); i++) {
+      char c = sql.charAt(i);
+      if (close != 0) {
+        if (backslash && c == '\\' && (close == '\'' || close == '"')) {
+          i++;
+        } else if (c == close) {
+          // A doubled quote closes and opens again, which keeps it inside.
+          close = 0;
+        }
+        continue;
+      }
+      char next = i + 1 < sql.length() ? sql.charAt(i + 1) : 0;
+      if (c == '\'' || c == '"' || allQuotes && c == '`') {
+        close = c;
+      } else if (allQuotes && c == '[') {
+        close = ']';
+      } else if (c == ';' || c == '-' && next == '-' || c == '/' && next == '*') {
+        return true;
+      } else if (hash && c == '#') {
+        int end = sql.indexOf('\n', i);
+        i = end < 0 ? sql.length() : end;
+      }
+    }
+    return close != 0;
   }
 
   private static void refuse(String what, String part, String value, String source) {
