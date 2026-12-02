@@ -9,11 +9,27 @@ All notable changes to Migrax are listed here. The format follows
 ### Added
 
 - `lint` rule MX022 warns about a column type the database doesn't have, such as MySQL's
-  `longtext`, `datetime` or `tinyint` on PostgreSQL, CockroachDB or YugabyteDB. It usually
-  comes from an entity's `columnDefinition` and otherwise fails only when the migration runs.
+  `longtext`, `datetime` or `tinyint`, or `binary`, on PostgreSQL, CockroachDB or YugabyteDB.
+  It usually comes from an entity's `columnDefinition` and otherwise fails only when the
+  migration runs.
+
+### Security
+
+- The check that refuses SQL in an index condition or key option that could end the statement
+  (MXE120) also reads quotes the ways the statement splitter and the drivers do: backticks,
+  brackets and backslash escapes, and refuses dollar quotes and lines such as `GO`. A planted
+  snapshot could pass SQL through one reading that another ran.
+- On Windows, a Maven or Gradle wrapper whose command line would hold `%` is not started:
+  cmd.exe expands `%NAME%` even inside quotes. Migrax says to move the project or pass
+  `--classpath`.
 
 ### Fixed
 
+- On MySQL, MariaDB and TiDB, a backslash in a double-quoted string (`"a\"; b"`) no longer
+  ends the string when Migrax splits a migration into statements.
+- A migration file that isn't UTF-8 is reported by name, instead of "Input length = 1".
+- Hibernate 4 projects also read the entities with the target database's dialect when the
+  application's `hibernate.dialect` is for another database.
 - Reading the entities with Hibernate used the application's `hibernate.dialect` even when it
   is for another database (an application that also runs on H2 names H2): PostgreSQL migrations
   got `tinyint` columns and failed. The target database's Hibernate dialect is used, with a

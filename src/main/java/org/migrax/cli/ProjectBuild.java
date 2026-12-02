@@ -564,13 +564,22 @@ final class ProjectBuild {
    * On Windows a .cmd or .bat file runs through cmd.exe, which reads its whole command line:
    * outside quotes, {@code & | < > ^ ( )} and the separators {@code , ;} split it, so a wrapper
    * in a folder such as {@code R&D} ran the rest as a command. Such parts are quoted; Java
-   * passes a quoted part as it is. cmd.exe still expands {@code %NAME%} inside quotes, but that
-   * can't end the quotes: a folder name can't hold {@code "}.
+   * passes a quoted part as it is. cmd.exe still expands {@code %NAME%} inside quotes, and a
+   * variable's value can hold quotes ({@code %CMDCMDLINE%} does), so a part with {@code %} is
+   * refused: no quoting keeps cmd.exe from expanding it.
    */
   static List<String> forCmd(List<String> command, boolean windows) {
     String program = command.get(0).toLowerCase(Locale.ROOT);
     if (!windows || !(program.endsWith(".cmd") || program.endsWith(".bat"))) {
       return command;
+    }
+    for (String part : command) {
+      if (part.indexOf('%') >= 0) {
+        throw new UsageException("The build's command line would hold a %, which cmd.exe "
+            + "expands even inside quotes: " + Names.printable(part),
+            "Move the project to a folder without % in its path, or pass --classpath (or "
+                + "--no-build after a build) so that Migrax doesn't run the build.");
+      }
     }
     List<String> quoted = new ArrayList<>();
     for (String part : command) {

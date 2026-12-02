@@ -103,6 +103,36 @@ class NamesTest {
   }
 
   @Test
+  void quotesAreReadAsTheScriptSplitterAndTheDriversReadThem() {
+    // What databases write passes: arrays, bracket and backtick names, regular expressions.
+    for (String safe : List.of("status = ANY (ARRAY['open'::text, 'held'::text])",
+        "[deleted_at] IS NULL", "lower(`name`)", "code ~ '\\d+'", "note <> 'it''s'")) {
+      assertFalse(Names.unsafe(safe), safe);
+    }
+    // Each hides a statement from one reading that another reading runs.
+    for (String hidden : List.of(
+        "x = E'\\''; DROP TABLE t; --'",          // backslash escapes (E'' strings, MySQL)
+        "x = '\\''; DROP TABLE t; --'",
+        "x = $$'$$; DROP TABLE t; --'",           // dollar quotes
+        "x = `'`; DROP TABLE t; `'`",             // backticks
+        "x = [']; DROP TABLE t; [']",             // brackets
+        "x = 1\nGO\nDROP TABLE t",                 // batch separator lines
+        "x = 1\n/\nDROP TABLE t",
+        "x = 1\nDELIMITER //\nDROP TABLE t//",
+        "x = \"\\\"\"; DROP TABLE t; \"\\\"\"",       // MySQL backslash in "..."
+        "x = 1\n\u2003GO\nDROP TABLE t",             // a Unicode space before GO
+        "x = 1) #'\n; DROP TABLE t; #'")) {           // MySQL # comments
+      assertTrue(Names.unsafe(hidden), hidden);
+    }
+    // The price of reading every way: rare conditions a database writes are refused too, a
+    // string ending in a backslash, a bracket inside an array element, $word$ in a string.
+    for (String refused : List.of("sep = '\\'::text", "x = ANY (ARRAY['a]'::text])",
+        "code = '$CA$'")) {
+      assertTrue(Names.unsafe(refused), refused);
+    }
+  }
+
+  @Test
   void everyKindOfNameIsChecked() {
     String bad = "a\nb";
     SchemaModel.Column ok = new SchemaModel.Column("id", "BIGINT", false, null, null, null,

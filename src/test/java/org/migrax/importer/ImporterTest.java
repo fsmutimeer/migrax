@@ -35,5 +35,11 @@ class ImporterTest {
     // Renaming a column makes no table.
     assertEquals(false, creates("EXEC sp_rename 'dbo.a.col', 'c', 'COLUMN';", "c"));
     assertEquals(false, creates("ALTER TABLE a ADD COLUMN b INT;", "a"));
+    assertEquals(true, creates("CREATE OR REPLACE TABLE logs (id INT);", "logs"));
+    assertEquals(true, creates("CREATE CACHED TABLE people (id INT);", "people"));
+    assertEquals(true, creates("RENAME old_items TO items;", "items"));
+    assertEquals(true, creates("CREATE TABLE a (id INT);\nRENAME a TO b;", "b"));
+    // A column rename on its own line is not a table.
+    assertEquals(false, creates("ALTER TABLE t\n  RENAME a TO b;", "b"));
   }
 }

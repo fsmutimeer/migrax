@@ -2,6 +2,8 @@ package org.migrax.util;
 
 import java.io.PrintStream;
 import java.util.Objects;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Minimal dependency-free logger used by the Migrax core.
@@ -29,6 +31,8 @@ public final class Log {
   private static final char PARAGRAPH_SEPARATOR = 0x2029;
 
   private static volatile Sink sink = console(System.out, System.err, false);
+  /** Keys {@link #warnOnce} has warned about since the sink was last set (one command run). */
+  private static final Set<String> WARNED = ConcurrentHashMap.newKeySet();
 
   private Log() {}
 
@@ -36,7 +40,18 @@ public final class Log {
   public static Sink setSink(Sink newSink) {
     Sink previous = sink;
     sink = Objects.requireNonNull(newSink, "sink");
+    WARNED.clear();
     return previous;
+  }
+
+  /**
+   * A warning given once per command run for {@code key}, though the code that finds it runs
+   * more often (once reading the entities, once validating them).
+   */
+  public static void warnOnce(String key, String pattern, Object... args) {
+    if (WARNED.add(key)) {
+      warn(pattern, args);
+    }
   }
 
   /** Returns a console sink; debug messages are printed only when {@code verbose} is true. */

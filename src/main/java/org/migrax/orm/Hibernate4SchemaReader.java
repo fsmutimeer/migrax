@@ -126,6 +126,17 @@ public final class Hibernate4SchemaReader {
     Object configuration = Class.forName("org.hibernate.cfg.Configuration", true, loader)
         .getConstructor().newInstance();
     String hibernateDialect = settings.get("hibernate.dialect");
+    if (hibernateDialect != null
+        && HibernateSchemaReader.namesAnotherDatabase(hibernateDialect, dialect, 4)
+        && dialect.hibernateDialects(4).stream().anyMatch(Hibernate4SchemaReader::present)) {
+      // As with Hibernate 5 and later: an application that also runs on another database
+      // names that one; the migrations are for the database Migrax works on.
+      org.migrax.util.Log.warnOnce("hibernate.dialect " + hibernateDialect + " " + dialect.id(),
+          "Reading the entities with {}'s Hibernate dialect: the application's "
+              + "hibernate.dialect {} is for another database.", dialect.id(),
+          org.migrax.util.Log.terminalText(hibernateDialect));
+      hibernateDialect = null;
+    }
     if (hibernateDialect == null) {
       for (String candidate : dialect.hibernateDialects(4)) {
         if (present(candidate)) {
@@ -144,7 +155,9 @@ public final class Hibernate4SchemaReader {
       call(configuration, "setNamingStrategy", namingStrategy);
     }
     for (Map.Entry<String, String> setting : settings.entrySet()) {
-      call(configuration, "setProperty", setting.getKey(), setting.getValue());
+      if (!setting.getKey().equals("hibernate.dialect")) { // Set above.
+        call(configuration, "setProperty", setting.getKey(), setting.getValue());
+      }
     }
     for (Class<?> type : classes) {
       call(configuration, "addAnnotatedClass", type);

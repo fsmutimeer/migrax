@@ -169,8 +169,10 @@ public final class HibernateSchemaReader {
       // An application that runs on several databases names one of them (often H2 for
       // development); the migrations are for the database Migrax works on.
       config.put("hibernate.dialect", target);
-      Log.warn("Reading the entities with {} for {}: the application's hibernate.dialect {} "
-          + "is for another database.", target, dialect.id(), Log.terminalText(own));
+      // Reading the entities and validating them both get here: one warning is enough.
+      Log.warnOnce("hibernate.dialect " + own + " " + dialect.id(), "Reading the entities with "
+          + "{} for {}: the application's hibernate.dialect {} is for another database.", target,
+          dialect.id(), Log.terminalText(own));
     }
     builder.applySettings(config);
     return builder;

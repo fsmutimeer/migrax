@@ -14,6 +14,12 @@ class SqlScriptTest {
   }
 
   @Test
+  void mysqlEscapesWithABackslashInDoubleQuotedStringsToo() {
+    assertEquals(2, SqlScript.split("INSERT INTO t VALUES (\"a\\\"; b\");\nSELECT 1;", true)
+        .size());
+  }
+
+  @Test
   void plainScriptsSplitOnSemicolons() {
     assertEquals(List.of("CREATE TABLE a (id INT)", "INSERT INTO a VALUES (1)"),
         split("CREATE TABLE a (id INT);\nINSERT INTO a VALUES (1);\n"));
