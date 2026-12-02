@@ -69,6 +69,21 @@ All notable changes to Migrax are listed here. The format follows
   `repair`; `status` shows it as `FAILED, rolled back`. H2, which keeps schema changes, is no
   longer taken to roll them back. `status` no longer prints "failed" twice for a failed
   migration.
+- The baseline that `import liquibase` and `import database` write for H2 and HSQLDB no longer
+  holds the names these databases make up for unnamed constraints (`CONSTRAINT_B`,
+  `SYS_FK_10093`), which collided with the next made-up name when the baseline ran on a new
+  database: the primary key is named after its table (`<table>_pkey`), the other constraints
+  get names from their table and columns (or condition), unique in the whole schema. `diff`
+  between two such databases no longer reports the made-up names either.
+- On MySQL, MariaDB and TiDB the import's baseline keeps every column's declared type
+  (`tinyint(1)`, `char(1)`, `text`, `int unsigned`) and the names of unique keys; it wrote
+  `bit(1)`, `varchar(1)`, `longtext` and made-up key names before.
+- A migration history table kept under another name (`schema_version`) is no longer taken for
+  an application table: `import flyway` no longer records it as a difference.
+- A `jdbc:mariadb:` URL that reaches a MySQL server (or a `jdbc:mysql:` URL that reaches
+  MariaDB) uses the dialect the snapshot recorded, so `verify` starts the right scratch database.
+- The Liquibase import no longer queries a table named `...` (a placeholder in a changelog's
+  comment or example), which made the driver log SQL syntax errors.
 
 ## [0.20.0] - 2026-12-01
 

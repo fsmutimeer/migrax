@@ -224,6 +224,32 @@ public class SchemaCatalog {
   }
 
   /**
+   * Whether the database made this constraint or index name itself, for a constraint created
+   * without one (H2's {@code CONSTRAINT_B}, HSQLDB's {@code SYS_FK_10093}). Written into a
+   * baseline, such a name collides with the next one the database makes up, so a database read
+   * as it is gets names of Migrax's own instead. False by default.
+   *
+   * @param name a constraint or index name
+   * @return true when the database generated it
+   * @since 0.20.1
+   */
+  public boolean generatedName(String name) {
+    return false;
+  }
+
+  /**
+   * Whether a unique key is just a unique index here, named by its index (MySQL, MariaDB,
+   * TiDB): read as it is, it stays an index with its name instead of becoming a column's
+   * unique flag, whose constraint name Migrax would make up. False by default.
+   *
+   * @return true when unique keys are indexes
+   * @since 0.20.1
+   */
+  public boolean uniqueKeysAreIndexes() {
+    return false;
+  }
+
+  /**
    * A table's foreign key columns, with the columns of
    * {@link DatabaseMetaData#getImportedKeys} ({@code FK_NAME}, {@code FKCOLUMN_NAME},
    * {@code PKCOLUMN_NAME}, {@code PKTABLE_NAME}, {@code KEY_SEQ}, and {@code DELETE_RULE} and

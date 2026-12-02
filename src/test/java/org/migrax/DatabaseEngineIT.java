@@ -74,6 +74,7 @@ class DatabaseEngineIT {
       new Check("extension objects", DatabaseEngineIT::exerciseExtensionObjects),
       new Check("partitioned tables", DatabaseEngineIT::exercisePartitionedTables),
       new Check("quote in an index column", DatabaseEngineIT::exerciseQuoteInIndexColumn),
+      new Check("MySQL declared types", DatabaseEngineIT::exerciseMySqlDeclaredTypes),
       new Check("schema file", DatabaseEngineIT::exerciseSchemaFile),
       new Check("PostgreSQL table lock timeout", DatabaseEngineIT::exerciseTableLockTimeout));
 
@@ -1285,6 +1286,43 @@ class DatabaseEngineIT {
    * PostgreSQL: a column with a quote in its name (we"ird) is read for an index as the name
    * itself; written again, the index is created (it was quoted twice before).
    */
+  /**
+   * MySQL, MariaDB and TiDB read as they are keep each column's declared type and the names of
+   * unique keys (found on Apache Fineract: tinyint(1), char(1) and text were written back as
+   * bit(1), varchar(1) and longtext, and unique keys got made-up names).
+   */
+  private static void exerciseMySqlDeclaredTypes(Database database) throws Exception {
+    try (Connection connection = database.connect()) {
+      String id = org.migrax.dialect.Dialects.forConnection(connection).orElseThrow().id();
+      if (!List.of("mysql", "mariadb", "tidb").contains(id)) {
+        return;
+      }
+      try (Statement statement = connection.createStatement()) {
+        statement.execute("CREATE TABLE declared_types (id INT PRIMARY KEY, flag TINYINT(1), "
+            + "code CHAR(1), notes TEXT, amount INT UNSIGNED, "
+            + "UNIQUE KEY code_once (code))");
+      }
+      try {
+        var table = org.migrax.plugin.DatabaseSchemaReader.readAsIs(connection, null)
+            .table("declared_types");
+        java.util.Map<String, String> types = new java.util.HashMap<>();
+        table.columns().forEach(c -> types.put(c.name(), c.sqlType()
+            .toLowerCase(java.util.Locale.ROOT)));
+        assertEquals("tinyint(1)", types.get("flag"), id);
+        assertEquals("char(1)", types.get("code"), id);
+        assertEquals("text", types.get("notes"), id);
+        assertTrue(types.get("amount").startsWith("int")
+            && types.get("amount").endsWith("unsigned"), id + ": " + types.get("amount"));
+        assertTrue(table.indexes().stream().anyMatch(i -> i.unique()
+            && i.name().equals("code_once")), id + ": " + table.indexes());
+      } finally {
+        try (Statement statement = connection.createStatement()) {
+          statement.execute("DROP TABLE declared_types");
+        }
+      }
+    }
+  }
+
   private static void exerciseQuoteInIndexColumn(Database database) throws Exception {
     try (Connection connection = database.connect()) {
       String id = org.migrax.dialect.Dialects.forConnection(connection).orElseThrow().id();
