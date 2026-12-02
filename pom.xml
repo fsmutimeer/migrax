@@ -72,6 +72,13 @@
       <!-- Compile-only: the org.migrax.orm adapter runs against the application's own Hibernate. -->
       <scope>provided</scope>
     </dependency>
+    <!-- Tests: Bean Validation constraints, which Hibernate turns into NOT NULL columns. -->
+    <dependency>
+      <groupId>org.hibernate.validator</groupId>
+      <artifactId>hibernate-validator</artifactId>
+      <version>8.0.3.Final</version>
+      <scope>test</scope>
+    </dependency>
     <!-- Compile-only: org.migrax.observe records metrics and spans with the application's own
          Micrometer and OpenTelemetry, when it has them. -->
     <dependency>

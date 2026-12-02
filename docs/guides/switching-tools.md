@@ -42,11 +42,23 @@ What it does:
   and asks you to restore them. Name a baseline migration after the newest file it replaces
   (`B5__all.sql` after `V5__...`), or list the files it replaces in a line at its top:
   `-- migrax:replaces V1__init.sql,V2__users.sql`.
+- When the Flyway files don't create the database's tables, because Hibernate's `ddl-auto`
+  made them and Flyway only changes them (`baseline-on-migrate` with files that alter tables),
+  the import writes the current schema as a baseline migration named after the newest Flyway
+  version, such as `B190__migrax_baseline.sql`, and records it as applied. A new database runs
+  that file instead of the Flyway files, so it gets the tables (and the sequences the entities
+  use) as the database has them, including what the files changed in them. Rows and other
+  objects the files add (views, functions, triggers, other sequences) are not in it: the
+  import names those files, so you can put what a new database needs in a migration of its
+  own. Turn `ddl-auto` off (`none` or
+  `validate`) once Migrax migrates.
 - Failed Flyway migrations are not recorded; `migrax migrate` runs them like new files.
 - A file Flyway applied that is no longer in the folder is skipped, with a note.
 
 If the history table has another name, pass it with `--table` (for example
-`--table my_schema_history`).
+`--table my_schema_history`). Flyway's `{vendor}` placeholder in `spring.flyway.locations` has
+no Migrax equivalent: give each database its own folder in `migrax.locations`, for example in
+a profile per database.
 
 ## From Liquibase
 

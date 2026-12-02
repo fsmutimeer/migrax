@@ -305,6 +305,57 @@ class ImportLeftoversTest {
   }
 
   @Test
+  void findsTheOldToolInSiblingModulesOfTheBuild() throws Exception {
+    // Found on Apache HertzBeat: the import runs in the startup module, Flyway is also in
+    // hertzbeat-manager.
+    write("pom.xml", "<project><modules><module>app</module><module>lib</module></modules>"
+        + "</project>");
+    write("app/pom.xml", "<project><artifactId>app</artifactId></project>");
+    write("lib/pom.xml", """
+        <project>
+          <dependencies>
+            <dependency>
+              <groupId>org.flywaydb</groupId>
+              <artifactId>flyway-core</artifactId>
+            </dependency>
+          </dependencies>
+        </project>
+        """);
+    write("app/src/main/resources/application.yml", """
+        spring:
+          flyway:
+            locations:
+              - classpath:db/migration/common
+              - classpath:db/migration/{vendor}
+            enabled: true
+        """);
+
+    assertEquals(project.toAbsolutePath().normalize(),
+        ImportLeftovers.buildRoot(project.resolve("app")));
+    assertEquals(List.of(
+        "src/main/resources/application.yml:3: spring.flyway.locations: use migrax.locations "
+            + "instead, one folder per database: Migrax doesn't expand {vendor}",
+        "src/main/resources/application.yml:6: spring.flyway.enabled: remove it",
+        "../lib/pom.xml:5: dependency flyway-core: remove it"),
+        ImportLeftovers.findInBuild(project.resolve("app"), "flyway").stream()
+            .map(Object::toString).toList());
+    // Gradle lists modules in settings.gradle.
+    write("gradle/settings.gradle", "rootProject.name = 'shop'\ninclude ':api'\n");
+    write("gradle/api/build.gradle",
+        "dependencies { implementation 'org.flywaydb:flyway-core' }\n");
+    write("gradle/web/build.gradle.kts", "plugins { id(\"org.flywaydb.flyway\") }\n");
+    write("gradle/settings.gradle.kts", "include(\":web\")\n");
+    assertEquals(project.resolve("gradle").toAbsolutePath().normalize(),
+        ImportLeftovers.buildRoot(project.resolve("gradle/api")));
+    assertEquals(project.resolve("gradle").toAbsolutePath().normalize(),
+        ImportLeftovers.buildRoot(project.resolve("gradle/web")));
+    // A folder that the build doesn't list as a module is scanned on its own.
+    write("other/pom.xml", "<project><artifactId>other</artifactId></project>");
+    assertEquals(project.resolve("other").toAbsolutePath().normalize(),
+        ImportLeftovers.buildRoot(project.resolve("other")));
+  }
+
+  @Test
   void asksToTurnMigraxOffWhereTheOldToolIsOff() throws Exception {
     // A process that must not migrate (a build agent) turns the old tool off: removing the
     // setting would let Migrax migrate there.

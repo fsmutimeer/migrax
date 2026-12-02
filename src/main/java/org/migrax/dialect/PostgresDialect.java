@@ -106,6 +106,17 @@ public class PostgresDialect extends AbstractDialect {
     return true;
   }
 
+  /** The databases whose Hibernate dialects PostgreSQL-protocol applications use. */
+  private static final Set<String> HIBERNATE_FAMILY = Set.of("postgresql", "postgres",
+      "postgresplus", "cockroach", "cockroachdb", "yugabytedb");
+
+  /** PostgreSQL and the databases that speak its protocol share their Hibernate dialects. */
+  @Override
+  public boolean usesHibernateDialect(String className, int hibernateMajor) {
+    return super.usesHibernateDialect(className, hibernateMajor)
+        || HibernateDialectNames.named(className, HIBERNATE_FAMILY);
+  }
+
   /**
    * Hibernate 5's unversioned PostgreSQLDialect describes very old servers; its resolver picks
    * PostgreSQL10Dialect for current ones. Hibernate 5.0 to 5.3 don't have that class yet, so the
