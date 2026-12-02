@@ -36,6 +36,8 @@ import java.util.regex.Pattern;
  * @since 0.1.0
  */
 public final class MigrationRunner {
+  /** A failed attempt the database undid completely (see {@link #undidWhole}). */
+  private static final String ROLLED_BACK = "ROLLED BACK";
   private static final Pattern LEADING_NUMBER = Pattern.compile("^(?:[vV])?(\\d+)");
   private static final Pattern VALID_NAME = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.$-]*");
   private static final DateTimeFormatter TIMESTAMP =
@@ -774,8 +776,9 @@ public final class MigrationRunner {
     FailureRecord existingFailure = findFailure(connection, version);
     if (existingFailure != null) {
       checkResumable(migration, existingFailure, resume);
-      setFailureState(connection, version, checksum, "RUNNING",
-          "Retry requested explicitly; migration is marked resume-safe.");
+      setFailureState(connection, version, checksum, "RUNNING", existingFailure.rolledBack()
+          ? "Running again; the earlier attempt was undone completely."
+          : "Retry requested explicitly; migration is marked resume-safe.");
     } else {
       setFailureState(connection, version, checksum, "RUNNING", null);
     }
@@ -817,8 +820,10 @@ public final class MigrationRunner {
       Log.error("Failed executing migration '{}': {}", version, e.getMessage());
       java.time.Duration took = java.time.Duration.ofNanos(System.nanoTime() - started);
       tell(listener -> listener.migrationFailed(version, took, e));
+      boolean rolledBack = false;
       try {
         connection.rollback();
+        rolledBack = true;
       } catch (SQLException rollbackFailure) {
         e.addSuppressed(rollbackFailure);
       }
@@ -838,12 +843,20 @@ public final class MigrationRunner {
           throw tableLocks.timedOut("Migration '" + version + "'", "migrate", e);
         }
       }
+      boolean undone = rolledBack
+          && (existingFailure == null || existingFailure.rolledBack())
+          && undidWhole(connection, migration, ran(migration, statements, callbacks));
       try {
-        setFailureState(connection, version, checksum, "FAILED",
+        setFailureState(connection, version, checksum, undone ? ROLLED_BACK : "FAILED",
             failureMessage(e));
         connection.commit();
       } catch (Exception recordFailure) {
         e.addSuppressed(recordFailure);
+      }
+      if (undone) {
+        throw new SQLException("Migration '" + version + "' failed and was not recorded as "
+            + "applied. The database undid all of it, so nothing was changed: fix the migration "
+            + "and run it again.", e);
       }
       throw new SQLException(
           "Migration '" + version + "' failed and was not recorded as applied. Some database "
@@ -853,8 +866,27 @@ public final class MigrationRunner {
     }
   }
 
+  /**
+   * Whether the database undid all of a failed migration ({@link TableLocks#rollsBackWhole}).
+   * Then nothing of it is left, and it may run again as it is or after a fix.
+   */
+  private static boolean undidWhole(Connection connection, Migration migration,
+                                    List<String> ran) {
+    try {
+      // From the connection, not the product name: a database reached through another one's
+      // driver reports that one's name, though it may commit schema changes at once.
+      return TableLocks.rollsBackWhole(Dialects.forConnection(connection).orElse(null),
+          migration, ran);
+    } catch (SQLException e) {
+      return false;
+    }
+  }
+
   private static void checkResumable(Migration migration, FailureRecord failure, boolean resume) {
     String version = migration.version();
+    if (failure.rolledBack()) {
+      return; // Nothing of it was applied: it runs again, edited or not.
+    }
     if (!failure.checksum().equals(migration.checksum())) {
       throw new IllegalStateException(
           "Failed migration '" + version + "' was edited after failure. Inspect the database "
@@ -1164,10 +1196,27 @@ public final class MigrationRunner {
       ensureFailureTable(connection);
       FailureRecord failed = findFailure(connection, version);
       if (failed == null) {
+        // An applied migration whose file was edited afterwards (a baseline completed by hand):
+        // 'applied' says the database has what the file now says, so its checksum is kept.
+        AppliedMigration applied = readHistory(connection).get(version);
+        if (applied != null && normalizedAction.equals("applied")
+            && !migration.checksum().equals(applied.checksum())) {
+          try (PreparedStatement update = connection.prepareStatement(
+              "UPDATE " + history(connection) + " SET checksum=? WHERE version=?")) {
+            update.setString(1, migration.checksum());
+            update.setString(2, version);
+            update.executeUpdate();
+          }
+          connection.commit();
+          return null;
+        }
         throw new IllegalStateException(
             "No incomplete migration record exists for " + version + "; nothing to repair.");
       }
-      if (!failed.checksum().equals(migration.checksum())) {
+      // A retry of an attempt the database undid may run a fixed file; 'applied' still has to
+      // name the file that was checked.
+      boolean fixable = failed.rolledBack() && normalizedAction.equals("retry");
+      if (!fixable && !failed.checksum().equals(migration.checksum())) {
         throw new IllegalStateException(
             "The migration checksum differs from the failed attempt. Restore the original file "
                 + "before repairing migration history.");
@@ -1413,8 +1462,10 @@ public final class MigrationRunner {
 
   /**
    * The dialect for the connection's product name, or null for a database no dialect handles.
-   * The product name is enough here: databases that report another one's name (CockroachDB,
-   * YugabyteDB, TiDB) share these facts with it.
+   * The product name is enough for the facts asked here (backslash escapes, the history's
+   * timestamp type): databases that report another one's name (CockroachDB, YugabyteDB, TiDB)
+   * share them with it. A fact that can differ, such as transactional DDL, comes from
+   * {@link Dialects#forConnection}.
    */
   private static Dialect dialect(Connection connection) throws SQLException {
     return Dialects.forProduct(connection.getMetaData().getDatabaseProductName()).orElse(null);
@@ -1539,7 +1590,11 @@ public final class MigrationRunner {
     }
   }
 
-  private record FailureRecord(String checksum, String state) {}
+  private record FailureRecord(String checksum, String state) {
+    boolean rolledBack() {
+      return ROLLED_BACK.equals(state);
+    }
+  }
 
   private java.time.Duration tableLockTimeout() {
     return tableLockTimeout != null ? tableLockTimeout : TableLockTimeout.configured();

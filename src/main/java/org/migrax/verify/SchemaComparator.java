@@ -9,6 +9,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Compares an expected schema with one read from a database and lists real differences:
@@ -21,6 +23,12 @@ import java.util.Set;
  * @since 0.1.0
  */
 public final class SchemaComparator {
+  /**
+   * A size written in the type itself, as in a column definition such as
+   * {@code varchar(30) default 'NONE'} or {@code varchar2(40 char)}.
+   */
+  private static final Pattern WRITTEN_SIZE = Pattern.compile(
+      "^\\s*[a-z0-9_ ]*?\\(\\s*(\\d+)\\s*(?:char|byte)?\\s*\\)");
   private static final Set<String> IGNORED_TABLES = Set.of(
       "migrax_history", "migrax_failures", "flyway_schema_history", "databasechangelog",
       "databasechangeloglock");
@@ -270,9 +278,11 @@ public final class SchemaComparator {
     if (sql.startsWith("enum")) {
       return null;
     }
+    Long written = writtenSize(sql);
     return switch (column.logicalType() == null ? "" : column.logicalType()) {
       // H2 and PostgreSQL report unbounded text as varchar(2147483647); 0 or -1 is unknown.
-      case "varchar", "nvarchar" -> column.length() == null ? Long.valueOf(255L)
+      case "varchar", "nvarchar" -> written != null ? written
+          : column.length() == null ? Long.valueOf(255L)
           : column.length() >= 1_000_000_000 ? Long.valueOf(Long.MAX_VALUE)
           : column.length() > 0 ? Long.valueOf(column.length()) : null;
       case "text", "json", "clob" -> Long.MAX_VALUE;
@@ -280,7 +290,19 @@ public final class SchemaComparator {
     };
   }
 
+  /**
+   * The size a type spells out, as a column definition does ({@code varchar(30) default 'X'}):
+   * that is the column's size, whatever length the mapping reports beside it.
+   */
+  private static Long writtenSize(String sql) {
+    Matcher matcher = WRITTEN_SIZE.matcher(sql);
+    return matcher.find() ? Long.valueOf(matcher.group(1)) : null;
+  }
+
   private static String sized(SchemaModel.Column column) {
+    if (column.sqlType() != null && column.sqlType().contains("(")) {
+      return label(column);
+    }
     Long length = textLength(column);
     if (length != null && length != Long.MAX_VALUE) {
       return label(column) + "(" + length + ")";

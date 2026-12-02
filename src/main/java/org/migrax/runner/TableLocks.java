@@ -100,7 +100,16 @@ final class TableLocks {
    */
   boolean undidAll(Migration script, List<String> ran, Exception failure) {
     return failure instanceof SQLException sqlFailure && sql.isTimeout(sqlFailure)
-        && dialect.transactionalDdl() && ran != null
+        && rollsBackWhole(dialect, script, ran);
+  }
+
+  /**
+   * Whether a rollback undoes all of a migration: the database rolls back schema changes, and
+   * the migration ran as SQL ({@code ran} is null for Java) in one transaction that nothing in
+   * it committed.
+   */
+  static boolean rollsBackWhole(Dialect dialect, Migration script, List<String> ran) {
+    return dialect != null && dialect.transactionalDdl() && ran != null
         && !SqlScript.hasDirective(script.sql(), "no-transaction")
         && !SqlScript.hasDirective(script.sql(), "no-split")
         && !SqlScript.hasTransactionControl(ran);

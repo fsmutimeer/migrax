@@ -164,6 +164,130 @@ class MigrationRunnerTest {
   }
 
   @Test
+  void aMigrationTheDatabaseUndidRunsAgainAfterAFix() throws Exception {
+    Path migration = migrations.resolve("0001_fixed.sql");
+    Files.writeString(migration,
+        "CREATE TABLE fixed (id INT); INSERT INTO missing_table VALUES (1);");
+
+    // SQLite rolls back schema changes: a failed migration leaves nothing behind.
+    try (var connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+      MigrationRunner runner = new MigrationRunner();
+      SQLException failed = assertThrows(SQLException.class,
+          () -> runner.migrate(connection, List.of(migration)));
+      assertTrue(failed.getMessage().contains("The database undid all of it"),
+          failed.getMessage());
+      var status = runner.statusOf(connection,
+          List.of(org.migrax.runner.Migration.load(migration))).get(0);
+      assertEquals(MigrationRunner.State.FAILED, status.state());
+      assertTrue(status.detail().startsWith("rolled back"), status.detail());
+
+      // Fixed in place, without a repair: nothing of the first attempt is in the database.
+      Files.writeString(migration, "CREATE TABLE fixed (id INT);");
+      runner.migrate(connection, List.of(migration));
+
+      try (var statement = connection.createStatement();
+           var rows = statement.executeQuery("SELECT COUNT(*) FROM migrax_history")) {
+        rows.next();
+        assertEquals(1, rows.getInt(1));
+      }
+    }
+  }
+
+  @Test
+  void anUndoneMigrationRunsAgainUneditedAndRepairRetryTakesAFixedFile() throws Exception {
+    Path migration = migrations.resolve("0001_later.sql");
+    Files.writeString(migration, "CREATE TABLE later (id INT); INSERT INTO source VALUES (1);");
+
+    try (var connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+      MigrationRunner runner = new MigrationRunner();
+      assertThrows(SQLException.class, () -> runner.migrate(connection, List.of(migration)));
+      // Unedited: it runs again once what it needs is there.
+      try (var statement = connection.createStatement()) {
+        statement.execute("CREATE TABLE source (id INT)");
+      }
+      runner.migrate(connection, List.of(migration));
+
+      Path second = migrations.resolve("0002_second.sql");
+      Files.writeString(second, "INSERT INTO missing_table VALUES (1);");
+      assertThrows(SQLException.class,
+          () -> runner.migrate(connection, List.of(migration, second)));
+      Files.writeString(second, "INSERT INTO later VALUES (2);");
+      assertThrows(IllegalStateException.class,
+          () -> runner.repair(connection, second, "applied", true),
+          "'applied' has to name the file that ran");
+      runner.repair(connection, second, "retry", true);
+      runner.migrate(connection, List.of(migration, second));
+      assertEquals(MigrationRunner.State.APPLIED, runner.statusOf(connection,
+          List.of(org.migrax.runner.Migration.load(second))).get(0).state());
+    }
+  }
+
+  @Test
+  void aMigrationOutsideATransactionStaysBlockedAfterAFailure() throws Exception {
+    Path migration = migrations.resolve("0001_outside.sql");
+    Files.writeString(migration, "-- migrax:no-transaction\n"
+        + "CREATE TABLE outside (id INT); INSERT INTO missing_table VALUES (1);");
+
+    try (var connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
+      MigrationRunner runner = new MigrationRunner();
+      SQLException failed = assertThrows(SQLException.class,
+          () -> runner.migrate(connection, List.of(migration)));
+      assertFalse(failed.getMessage().contains("undid all"), failed.getMessage());
+      assertTrue(runner.statusOf(connection, List.of(org.migrax.runner.Migration.load(migration)))
+          .get(0).detail().startsWith("failed"));
+      Files.writeString(migration, "-- migrax:no-transaction\nCREATE TABLE outside (id INT);");
+      assertThrows(IllegalStateException.class,
+          () -> runner.migrate(connection, List.of(migration)));
+    }
+  }
+
+  @Test
+  void aFailedMigrationIsStillBlockedWhereTheDatabaseKeepsSchemaChanges() throws Exception {
+    Path migration = migrations.resolve("0001_half.sql");
+    Files.writeString(migration,
+        "CREATE TABLE half (id INT); INSERT INTO missing_table VALUES (1);");
+
+    // H2 commits CREATE TABLE at once: the table stays after the failure.
+    try (var connection = DriverManager.getConnection(
+        "jdbc:h2:mem:migration-half;DB_CLOSE_DELAY=-1")) {
+      MigrationRunner runner = new MigrationRunner();
+      assertThrows(SQLException.class, () -> runner.migrate(connection, List.of(migration)));
+      Files.writeString(migration, "CREATE TABLE half (id INT);");
+      assertThrows(IllegalStateException.class,
+          () -> runner.migrate(connection, List.of(migration)));
+    }
+  }
+
+  @Test
+  void repairAppliedRecordsTheNewChecksumOfAnAppliedFileEditedOnPurpose() throws Exception {
+    Path migration = migrations.resolve("0001_baseline.sql");
+    Files.writeString(migration, "CREATE TABLE baseline_table (id INT);");
+
+    try (var connection = DriverManager.getConnection(
+        "jdbc:h2:mem:migration-edited-baseline;DB_CLOSE_DELAY=-1")) {
+      MigrationRunner runner = new MigrationRunner();
+      runner.migrate(connection, List.of(migration));
+      // Completed by hand afterwards; the database already has the check.
+      try (var statement = connection.createStatement()) {
+        statement.execute("ALTER TABLE baseline_table ADD CONSTRAINT ck_id CHECK (id > 0)");
+      }
+      Files.writeString(migration, "CREATE TABLE baseline_table (id INT);\n"
+          + "ALTER TABLE baseline_table ADD CONSTRAINT ck_id CHECK (id > 0);");
+      IllegalStateException changed = assertThrows(IllegalStateException.class,
+          () -> runner.migrate(connection, List.of(migration)));
+      assertTrue(changed.getMessage().contains("Checksum changed"), changed.getMessage());
+
+      assertThrows(IllegalStateException.class,
+          () -> runner.repair(connection, migration, "retry", true),
+          "retry is for failed migrations only");
+      runner.repair(connection, migration, "applied", true);
+      runner.migrate(connection, List.of(migration));
+      assertEquals(MigrationRunner.State.APPLIED, runner.statusOf(connection,
+          List.of(org.migrax.runner.Migration.load(migration))).get(0).state());
+    }
+  }
+
+  @Test
   void repairAppliedRequiresOperatorConfirmationAndSkipsVerifiedMigration() throws Exception {
     Path migration = migrations.resolve("0001_already_present.sql");
     Files.writeString(migration, "CREATE TABLE already_present (id INT PRIMARY KEY);");

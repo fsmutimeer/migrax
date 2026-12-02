@@ -6,6 +6,38 @@ All notable changes to Migrax are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `lint` rule MX022 warns about a column type the database doesn't have, such as MySQL's
+  `longtext`, `datetime` or `tinyint` on PostgreSQL, CockroachDB or YugabyteDB. It usually
+  comes from an entity's `columnDefinition` and otherwise fails only when the migration runs.
+
+### Fixed
+
+- On PostgreSQL, SQL Server, Oracle and the other databases that don't create an index for a
+  foreign key themselves, an index named like its foreign key is read like any other index.
+  The `import` baseline missed these indexes, so a new database had the foreign keys without
+  them. `diff` now shows them, and the first `generate` without a snapshot treats one that no
+  entity declares like any other index only the database has.
+- The Liquibase import's baseline has the database's check constraints and comments, also
+  those written by hand in changesets. It also names the tables that Liquibase's `loadData`
+  and `insert` changes filled, since the baseline has no rows and a new database needs them.
+- Where Liquibase or Flyway is turned off (`spring.liquibase.enabled: false`, Quarkus
+  `migrate-at-start=false`), `import` now says to set `migrax.enabled` to false instead of
+  removing the setting, which would have let Migrax migrate there.
+- `drift` no longer reports a column as shorter when its entity gives the type in a
+  `columnDefinition`, such as `varchar(30) default 'NONE'`; with `migrax.drift.check=fail`
+  such an application didn't start. `drift --entities` no longer says someone changed the
+  database outside migrations.
+- `repair --action applied` records the new checksum of an applied migration whose file was
+  changed on purpose, such as an imported baseline completed by hand. Before, startup stopped
+  with "Checksum changed" and `repair` found nothing to repair.
+- A failed migration that the database undid completely (PostgreSQL, CockroachDB, SQL
+  Server, SQLite and Derby roll back schema changes) can be fixed and run again without
+  `repair`; `status` shows it as `FAILED, rolled back`. H2, which keeps schema changes, is no
+  longer taken to roll them back. `status` no longer prints "failed" twice for a failed
+  migration.
+
 ## [0.20.0] - 2026-12-01
 
 The first stable release since 0.19.0. It contains everything in the release candidates

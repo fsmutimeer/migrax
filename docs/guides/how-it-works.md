@@ -85,8 +85,10 @@ with a SHA-256 checksum of the file. Failed attempts are recorded in `migrax_fai
 4. Runs repeatable `R__*.sql` migrations that are new or changed, and the callbacks.
 
 If a migration fails, its transaction is rolled back (where the database supports transactional
-DDL) and the failure is recorded. `migrate` then refuses to continue until you have looked at
-it; see [Rollbacks and recovery](rollbacks-and-recovery.md).
+DDL) and the failure is recorded. When the database undid all of it (PostgreSQL, CockroachDB,
+SQL Server, SQLite and Derby, for a migration that runs in its transaction), nothing of it was
+applied: fix the file and run `migrate` again. Otherwise `migrate` refuses to continue until
+you have looked at it; see [Rollbacks and recovery](rollbacks-and-recovery.md).
 
 ## Locking
 

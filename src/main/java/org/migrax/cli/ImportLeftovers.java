@@ -77,13 +77,93 @@ final class ImportLeftovers {
 
   private ImportLeftovers() {}
 
+  /** A Liquibase change that adds rows, in XML: its table. */
+  private static final Pattern ROWS_XML = Pattern.compile("<(?:[\\w-]+:)?(?:loadData"
+      + "|loadUpdateData|insert)\\b[^<>]*?\\btableName\\s*=\\s*[\"']([\\w$.]{1,128})[\"']");
+  /** The same in JSON. */
+  private static final Pattern ROWS_JSON = Pattern.compile("\"(?:loadData|loadUpdateData"
+      + "|insert)\"\\s*:\\s*\\{[^{}]*?\"tableName\"\\s*:\\s*\"([\\w$.]{1,128})\"");
+  /** The same in YAML: the change, then its tableName on a deeper line. */
+  private static final Pattern ROWS_YAML = Pattern.compile(
+      "^(\\s*)(?:-\\s*)?(?:loadData|loadUpdateData|insert)\\s*:\\s*$");
+  private static final Pattern YAML_TABLE = Pattern.compile(
+      "^(\\s*)(?:-\\s*)?tableName\\s*:\\s*[\"']?([\\w$.]{1,128})[\"']?\\s*(?:#.*)?$");
+  /** Rows a changeset adds in plain SQL. */
+  private static final Pattern ROWS_SQL = Pattern.compile(
+      "(?i)\\bINSERT\\s+INTO\\s+[\"`]?([\\w$.]{1,128})");
+
   /**
-   * Scans the build files ({@code pom.xml}, {@code build.gradle[.kts]}, {@code
-   * *.versions.toml}) and application settings ({@code application*.properties}, {@code .yml},
-   * {@code .yaml}) under {@code root} for {@code tool} ("flyway" or "liquibase").
+   * The tables Liquibase changelogs in the project add rows to ({@code loadData},
+   * {@code loadUpdateData}, {@code insert}, or {@code INSERT INTO} in SQL), as written there.
+   * Whether those changesets ran here (contexts, labels) is not known from the files.
    */
-  static List<Leftover> find(Path root, String tool) throws IOException {
-    List<Found> files = new ArrayList<>();
+  static Set<String> liquibaseRows(Path root) throws IOException {
+    Set<String> tables = new java.util.TreeSet<>();
+    for (Path file : projectFiles(root, name -> name.endsWith(".xml") || name.endsWith(".yaml")
+        || name.endsWith(".yml") || name.endsWith(".json") || name.endsWith(".sql"))) {
+      String text;
+      try {
+        text = Files.readString(file, StandardCharsets.UTF_8);
+      } catch (IOException e) {
+        continue;
+      }
+      String name = name(file);
+      boolean sql = name.endsWith(".sql");
+      String header = "--liquibase formatted sql";
+      int start = 0;
+      while (start < text.length() && Character.isWhitespace(text.charAt(start))) {
+        start++;
+      }
+      if (sql ? !text.regionMatches(true, start, header, 0, header.length())
+          : !text.contains("databaseChangeLog")) {
+        continue;
+      }
+      List<Pattern> patterns = name.endsWith(".xml") ? List.of(ROWS_XML, ROWS_SQL)
+          : name.endsWith(".json") ? List.of(ROWS_JSON, ROWS_SQL) : List.of(ROWS_SQL);
+      for (Pattern pattern : patterns) {
+        Matcher matcher = pattern.matcher(text);
+        while (matcher.find()) {
+          tables.add(matcher.group(1));
+        }
+      }
+      if (name.endsWith(".yaml") || name.endsWith(".yml")) {
+        yamlRows(text.lines().toList(), tables);
+      }
+    }
+    return tables;
+  }
+
+  private static void yamlRows(List<String> lines, Set<String> tables) {
+    for (int i = 0; i < lines.size(); i++) {
+      Matcher change = ROWS_YAML.matcher(lines.get(i));
+      if (!change.matches()) {
+        continue;
+      }
+      int indent = change.group(1).length();
+      for (int j = i + 1; j < lines.size(); j++) {
+        String line = lines.get(j);
+        if (line.isBlank()) {
+          continue;
+        }
+        if (line.length() - line.stripLeading().length() <= indent) {
+          break;
+        }
+        Matcher table = YAML_TABLE.matcher(line);
+        if (table.matches()) {
+          tables.add(table.group(2));
+          break;
+        }
+      }
+    }
+  }
+
+  /**
+   * The project's files whose names {@code wanted} accepts, up to {@link #MAX_SIZE}: hidden
+   * folders, build output and links out of the project are skipped.
+   */
+  private static List<Path> projectFiles(Path root, java.util.function.Predicate<String> wanted)
+      throws IOException {
+    List<Path> files = new ArrayList<>();
     Path realRoot = root.toRealPath();
     Files.walkFileTree(root, EnumSet.noneOf(FileVisitOption.class), MAX_DEPTH,
         new SimpleFileVisitor<>() {
@@ -109,9 +189,9 @@ final class ImportLeftovers {
 
           @Override
           public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
-            Kind kind = kind(name(file));
-            if (attributes.isRegularFile() && kind != null && attributes.size() <= MAX_SIZE) {
-              files.add(new Found(file, kind));
+            if (attributes.isRegularFile() && wanted.test(name(file))
+                && attributes.size() <= MAX_SIZE) {
+              files.add(file);
             }
             return FileVisitResult.CONTINUE;
           }
@@ -121,6 +201,19 @@ final class ImportLeftovers {
             return FileVisitResult.CONTINUE;
           }
         });
+    return files;
+  }
+
+  /**
+   * Scans the build files ({@code pom.xml}, {@code build.gradle[.kts]}, {@code
+   * *.versions.toml}) and application settings ({@code application*.properties}, {@code .yml},
+   * {@code .yaml}) under {@code root} for {@code tool} ("flyway" or "liquibase").
+   */
+  static List<Leftover> find(Path root, String tool) throws IOException {
+    List<Found> files = new ArrayList<>();
+    for (Path file : projectFiles(root, name -> kind(name) != null)) {
+      files.add(new Found(file, kind(name(file))));
+    }
     files.sort(Comparator.comparing(Found::file));
     List<Leftover> found = new ArrayList<>();
     for (Found each : files) {
@@ -545,7 +638,8 @@ final class ImportLeftovers {
           && !Character.isWhitespace(line.charAt(end))) {
         end++;
       }
-      addSetting(file, i + 1, line.substring(0, end), tool, found);
+      String value = line.substring(end).replaceFirst("^\\s*[=:]?\\s*", "");
+      addSetting(file, i + 1, line.substring(0, end), value, tool, found);
     }
   }
 
@@ -573,7 +667,7 @@ final class ImportLeftovers {
       }
       blockIndent = -1;
       if (pendingKey != null && trimmed.startsWith("-")) {
-        addSetting(file, pendingLine, pendingKey, tool, found); // A list value.
+        addSetting(file, pendingLine, pendingKey, "", tool, found); // A list value.
       }
       pendingKey = null;
       Matcher matcher = YAML_KEY.matcher(line);
@@ -596,12 +690,12 @@ final class ImportLeftovers {
         if (value.startsWith("|") || value.startsWith(">")) {
           blockIndent = indent;
         }
-        addSetting(file, i + 1, full, tool, found);
+        addSetting(file, i + 1, full, value, tool, found);
       }
     }
   }
 
-  private static void addSetting(String file, int line, String key, String tool,
+  private static void addSetting(String file, int line, String key, String value, String tool,
                                  List<Leftover> found) {
     String name = key.startsWith("%") && key.indexOf('.') > 0
         ? key.substring(key.indexOf('.') + 1) : key; // Quarkus profile: %prod.quarkus...
@@ -611,7 +705,7 @@ final class ImportLeftovers {
       if (matches) {
         String rest = name.length() == prefix.length() ? ""
             : name.substring(prefix.length() + 1).replace("\"", "");
-        found.add(new Leftover(file, line, key, action(prefix, rest, tool)));
+        found.add(new Leftover(file, line, key, action(prefix, rest, value, tool)));
         return;
       }
     }
@@ -621,9 +715,11 @@ final class ImportLeftovers {
    * What replaces a setting of the old tool. Url, user, password, locations, schemas and
    * placeholders have a Migrax key; for a further datasource (Quarkus {@code
    * quarkus.flyway.<name>.*}, Micronaut {@code flyway.datasources.<name>.*}) it is the key of
-   * {@code migrax.databases.<name>}.
+   * {@code migrax.databases.<name>}. Where the old tool is turned off ({@code enabled: false},
+   * Quarkus {@code migrate-at-start=false}), Migrax has to be turned off too, or it migrates
+   * where the old tool didn't.
    */
-  private static String action(String prefix, String rest, String tool) {
+  private static String action(String prefix, String rest, String value, String tool) {
     List<String> parts = new ArrayList<>(List.of(rest.split("\\.", -1)));
     String database = null;
     if (prefix.equals(tool) && parts.size() > 2 && lower(parts.get(0)).equals("datasources")) {
@@ -644,6 +740,13 @@ final class ImportLeftovers {
     if (parts.size() != 1) {
       return "remove it";
     }
+    String setting = lower(parts.get(0));
+    boolean off = setting.isEmpty() // A flow value: spring.liquibase: {enabled: false}
+        ? value.replace(" ", "").toLowerCase(Locale.ROOT).matches(".*[{,]enabled:false[,}].*")
+        : (setting.equals("enabled") || setting.equals("migrate-at-start")) && isFalse(value);
+    if (database == null && off) {
+      return "set migrax.enabled to false instead";
+    }
     String replacement = switch (lower(parts.get(0))) {
       case "url", "jdbc-url" -> "url";
       case "user", "username" -> "user";
@@ -653,6 +756,13 @@ final class ImportLeftovers {
       default -> null;
     };
     return replacement == null ? "remove it" : "use " + base + replacement + " instead";
+  }
+
+  /** A setting's value is false, quoted or not, before any comment. */
+  private static boolean isFalse(String value) {
+    String bare = value.replaceFirst("\\s+#.*$", "").strip().replace("\"", "")
+        .replace("'", "");
+    return bare.equalsIgnoreCase("false");
   }
 
   private static String lower(String text) {

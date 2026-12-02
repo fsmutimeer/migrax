@@ -32,6 +32,12 @@ public final class H2Dialect extends AbstractDialect {
     return "h2";
   }
 
+  /** H2 commits each schema change at once: a rollback doesn't undo a CREATE TABLE. */
+  @Override
+  public boolean transactionalDdl() {
+    return false;
+  }
+
   @Override
   public ScriptTool scriptTool() {
     return RUN_SCRIPT;
@@ -177,6 +183,12 @@ public final class H2Dialect extends AbstractDialect {
   @Override
   public SchemaCatalog schemaCatalog() {
     return new SchemaCatalog() {
+      /** H2 creates an index named like the key plus {@code _INDEX_} and a number. */
+      @Override
+      public boolean indexesForeignKeys() {
+        return true;
+      }
+
       @Override
       public void readChecksAndComments(Connection connection, String catalog, String owner,
                                         List<String> tables, Details details) {

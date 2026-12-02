@@ -29,6 +29,15 @@ public final class CockroachDialect extends PostgresDialect {
     return "cockroachdb";
   }
 
+  /** As PostgreSQL, except that CockroachDB takes BLOB as another name for BYTES. */
+  @Override
+  public Map<String, String> missingColumnTypes() {
+    return super.missingColumnTypes().entrySet().stream()
+        .filter(entry -> !entry.getKey().equals("blob"))
+        .collect(java.util.stream.Collectors.toUnmodifiableMap(Map.Entry::getKey,
+            Map.Entry::getValue));
+  }
+
   /**
    * CockroachDB has no extensions that own tables: no need to ask. Its {@code pg_index} is an
    * emulation of PostgreSQL's that PostgreSQL's index query isn't tested against, so indexes are

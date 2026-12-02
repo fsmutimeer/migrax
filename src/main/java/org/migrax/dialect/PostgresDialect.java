@@ -83,6 +83,17 @@ public class PostgresDialect extends AbstractDialect {
     return true;
   }
 
+  /** MySQL's text, blob and small integer types, and its datetime. */
+  @Override
+  public Map<String, String> missingColumnTypes() {
+    return Map.ofEntries(Map.entry("tinytext", "text"), Map.entry("mediumtext", "text"),
+        Map.entry("longtext", "text"), Map.entry("tinyblob", "bytea"),
+        Map.entry("blob", "bytea"), Map.entry("mediumblob", "bytea"),
+        Map.entry("longblob", "bytea"), Map.entry("datetime", "timestamp"),
+        Map.entry("tinyint", "smallint (boolean for a tinyint(1) flag)"),
+        Map.entry("mediumint", "integer"));
+  }
+
   /** pg_dump writes psql scripts. */
   @Override
   public boolean dumpsHavePsqlCommands() {

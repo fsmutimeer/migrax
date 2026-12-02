@@ -119,7 +119,8 @@ class ImportLeftoversTest {
         "build.gradle:1: org.flywaydb.flyway: remove it",
         "build.gradle:5: libs.flyway.core: remove it",
         "gradle/libs.versions.toml:3: flyway-core: remove it",
-        "src/main/resources/application.properties:4: spring.flyway.enabled: remove it"), found);
+        "src/main/resources/application.properties:4: spring.flyway.enabled: "
+            + "set migrax.enabled to false instead"), found);
     assertTrue(found.stream().noneMatch(line -> line.contains("SECRET")
         || line.contains("Pw9")), found.toString());
   }
@@ -276,6 +277,65 @@ class ImportLeftoversTest {
   }
 
   @Test
+  void findsTheTablesLiquibaseChangelogsAddRowsTo() throws Exception {
+    write("src/main/resources/db/changelog.yaml", """
+        databaseChangeLog:
+          - changeSet:
+              id: 1
+              changes:
+                - loadData:
+                    file: roles.csv
+                    tableName: roles
+                - createTable:
+                    tableName: not_filled
+        """);
+    write("src/main/resources/db/changelog.json", """
+        {"databaseChangeLog": [{"changeSet": {"id": "1", "changes": [
+          {"insert": {"columns": [], "tableName": "settings"}}]}}]}
+        """);
+    write("src/main/resources/db/data.sql", """
+        --liquibase formatted sql
+        --changeset team:1
+        INSERT INTO countries (code) VALUES ('NL');
+        """);
+    write("src/main/resources/db/other.sql", "INSERT INTO not_a_changelog VALUES (1);");
+    write("src/main/resources/layout.xml", "<loadData tableName=\"not_liquibase\"/>");
+    assertEquals(java.util.Set.of("roles", "settings", "countries"),
+        ImportLeftovers.liquibaseRows(project));
+  }
+
+  @Test
+  void asksToTurnMigraxOffWhereTheOldToolIsOff() throws Exception {
+    // A process that must not migrate (a build agent) turns the old tool off: removing the
+    // setting would let Migrax migrate there.
+    write("src/main/resources/config/application-buildagent.yml", """
+        spring:
+            liquibase:
+                enabled: false #not needed for build agents
+        """);
+    write("src/main/resources/config/application-core.yml", """
+        spring:
+            liquibase:
+                enabled: true
+                contexts: "false"
+        """);
+    write("src/main/resources/application.properties", """
+        quarkus.liquibase.migrate-at-start = false
+        quarkus.liquibase.billing.migrate-at-start=false
+        """);
+    assertEquals(List.of(
+        "src/main/resources/application.properties:1: quarkus.liquibase.migrate-at-start: "
+            + "set migrax.enabled to false instead",
+        "src/main/resources/application.properties:2: "
+            + "quarkus.liquibase.billing.migrate-at-start: remove it",
+        "src/main/resources/config/application-buildagent.yml:3: spring.liquibase.enabled: "
+            + "set migrax.enabled to false instead",
+        "src/main/resources/config/application-core.yml:3: spring.liquibase.enabled: remove it",
+        "src/main/resources/config/application-core.yml:4: spring.liquibase.contexts: remove it"),
+        find("liquibase"));
+  }
+
+  @Test
   void readsNestedYamlKeysListsAndFlowValues() throws Exception {
     write("src/main/resources/application-prod.yml", """
         spring:
@@ -304,8 +364,8 @@ class ImportLeftoversTest {
         file + "6: spring.liquibase.change-log: remove it",
         file + "7: spring.liquibase.default-schema: use migrax.schemas instead",
         file + "8: spring.liquibase.user: use migrax.user instead",
-        file + "13: liquibase.enabled: remove it",
-        file + "16: spring.liquibase: remove it",
+        file + "13: liquibase.enabled: set migrax.enabled to false instead",
+        file + "16: spring.liquibase: set migrax.enabled to false instead",
         file + "19: quarkus.liquibase.change-log-parameters: remove it"),
         find("liquibase"));
   }

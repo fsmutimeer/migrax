@@ -27,6 +27,25 @@ class LinterAndRenamesTest {
   }
 
   @Test
+  void flagsColumnTypesTheDatabaseDoesNotHave() {
+    // An entity's columnDefinition written for MySQL, on PostgreSQL.
+    String create = "CREATE TABLE build_config (id bigint NOT NULL, docker_flags longtext, "
+        + "note varchar(20) DEFAULT 'a longtext value', PRIMARY KEY (id));";
+    assertEquals(Set.of("MX022"), codes(create, "postgresql"));
+    assertEquals(Set.of("MX022"), codes(create, "yugabytedb"));
+    assertEquals("Use text instead, here and in the entity's columnDefinition.",
+        SqlLinter.lint("test.sql", create, "postgresql").get(0).fix());
+    assertEquals(Set.of("MX003", "MX022"), codes(
+        "ALTER TABLE build_config ALTER COLUMN note TYPE datetime;", "postgresql"));
+    // Names, quoted text and databases that have the type are fine.
+    assertEquals(Set.of(), codes("CREATE TABLE logs (datetime timestamp, \"tinyint\" "
+        + "integer, note varchar(9) DEFAULT 'blob');", "postgresql"));
+    assertEquals(Set.of(), codes(create, "mysql"));
+    assertEquals(Set.of(), codes("CREATE TABLE files (data blob);", "cockroachdb"));
+    assertEquals(Set.of("MX022"), codes("CREATE TABLE files (data blob);", "postgresql"));
+  }
+
+  @Test
   void flagsPostgresLockingStatementsOnExistingTables() {
     assertEquals(Set.of("MX001"), codes("CREATE INDEX i ON orders (customer_id);", "postgresql"));
     assertEquals(Set.of("MX005"), codes(

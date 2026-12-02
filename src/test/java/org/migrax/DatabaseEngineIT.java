@@ -738,8 +738,31 @@ class DatabaseEngineIT {
       }
 
       assertThrows(SQLException.class, () -> runner.migrate(connection, List.of(initial, failed)));
-      assertThrows(IllegalStateException.class,
-          () -> runner.migrate(connection, List.of(initial, failed)));
+      boolean undoesDdl = org.migrax.dialect.Dialects.forConnection(connection)
+          .map(org.migrax.dialect.Dialect::transactionalDdl).orElse(false);
+      if (undoesDdl) {
+        // The database undid all of it: nothing is left, and it runs again (and fails again).
+        try (var tables = connection.getMetaData().getTables(null, null, "%",
+            new String[] {"TABLE"})) {
+          while (tables.next()) {
+            assertFalse("partial_probe".equalsIgnoreCase(tables.getString("TABLE_NAME")),
+                "the database kept part of the failed migration");
+          }
+        }
+        MigrationRunner.MigrationStatus status =
+            runner.statusOf(connection, List.of(Migration.load(failed))).get(0);
+        assertEquals(MigrationRunner.State.FAILED, status.state());
+        assertTrue(status.detail().startsWith("rolled back"), status.detail());
+        SQLException again = assertThrows(SQLException.class,
+            () -> runner.migrate(connection, List.of(initial, failed)));
+        assertTrue(again.getMessage().contains("The database undid all of it"),
+            again.getMessage());
+      } else {
+        // DDL commits at once here: the failed migration may have left changes behind, so a
+        // rerun is refused until repair.
+        assertThrows(IllegalStateException.class,
+            () -> runner.migrate(connection, List.of(initial, failed)));
+      }
 
       Files.writeString(initial, """
           CREATE TABLE migration_probe (id INTEGER PRIMARY KEY, content VARCHAR(101));

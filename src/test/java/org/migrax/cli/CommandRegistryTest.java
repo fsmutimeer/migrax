@@ -75,6 +75,15 @@ class CommandRegistryTest {
             + "that table don't queue behind it. Nothing was changed.")));
   }
 
+  /** A failed migration the database undid keeps the code of a failed migration. */
+  @org.junit.jupiter.api.Test
+  void anUndoneMigrationIsAFailedMigration() {
+    org.junit.jupiter.api.Assertions.assertEquals(ErrorCode.MIGRATION_FAILED, ErrorCode.of(
+        new java.sql.SQLException("Migration '0002_a.sql' failed and was not recorded as "
+            + "applied. The database undid all of it, so nothing was changed: fix the migration "
+            + "and run it again.")));
+  }
+
   /** An unmet precondition and a mistyped require line get their own codes. */
   @org.junit.jupiter.api.Test
   void preconditionErrorsHaveCodes() {

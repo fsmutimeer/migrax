@@ -735,6 +735,19 @@ public interface Dialect {
   }
 
   /**
+   * Column types of other databases that this one doesn't have, each with the type to use
+   * instead, in lower case. They reach a migration through an entity's
+   * {@code columnDefinition}, which is written into the SQL as it is, and fail when it runs;
+   * {@code migrax lint} warns about them (MX022). None by default.
+   *
+   * @return the missing types and their replacements
+   * @since 0.20.1
+   */
+  default java.util.Map<String, String> missingColumnTypes() {
+    return java.util.Map.of();
+  }
+
+  /**
    * Whether {@link #prepare} changes a column's type through a new column: add it, copy the
    * values, drop the old column and give the new one its name. {@code migrax lint} then warns
    * once for the move, not for the drop and the rename. The default is {@code false}.

@@ -486,7 +486,8 @@ public final class DatabaseSchemaReader {
         readForeignKeys(metadata, schemaCatalog, catalog, schema, table, asIs);
     List<SchemaModel.Index> indexes = readIndexes(metadata, schemaCatalog, catalog, schema,
         table, asIs, keptIndexes).stream()
-        .filter(index -> !backsForeignKey(index, foreignKeys))
+        .filter(index -> !schemaCatalog.indexesForeignKeys()
+            || !backsForeignKey(index, foreignKeys))
         .toList();
     return new SchemaModel.Table(table, columns, primaryKey, indexes, foreignKeys);
   }
@@ -525,10 +526,11 @@ public final class DatabaseSchemaReader {
   }
 
   /**
-   * MySQL and MariaDB create an index for every foreign key that has none, named like the key;
-   * H2 does the same, naming it like the key plus {@code _INDEX_} and a number. It belongs to
-   * the foreign key, not to the entity model, so it is not reported as an index (otherwise the
-   * first generate, which compares with the database, would drop it).
+   * MySQL, MariaDB and HSQLDB create an index for every foreign key that has none, named like
+   * the key; H2 does the same, naming it like the key plus {@code _INDEX_} and a number. It
+   * belongs to the foreign key, not to the entity model, so it is not reported as an index
+   * (otherwise the first generate, which compares with the database, would drop it). Only
+   * asked where {@link SchemaCatalog#indexesForeignKeys()} says the database makes them.
    */
   private static boolean backsForeignKey(SchemaModel.Index index,
                                          List<SchemaModel.ForeignKey> foreignKeys) {
