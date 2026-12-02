@@ -180,7 +180,7 @@ abstract class AbstractMigraxMojo extends AbstractMojo {
         .replaceAll("\\b(then rerun|Rerun) with --yes\\b", "$1 with -Dmigrax.confirm=true")
         .replace("(--dry-run lists them)", "(-Dmigrax.dryRun=true lists them)")
         .replaceAll("'migrax (generate|migrate|check|plan|status|drift|lint|verify|merge|squash"
-            + "|rollback|repair|new|import|backups)\\b", "'mvn migrax:$1");
+            + "|rollback|repair|new|import|backups|baseline)\\b", "'mvn migrax:$1");
     Matcher hint = GOAL_HINT.matcher(goals);
     StringBuilder result = new StringBuilder();
     while (hint.find()) {
@@ -197,7 +197,9 @@ abstract class AbstractMigraxMojo extends AbstractMojo {
         .replaceAll(flag -> "-Dmigrax." + FLAGS.get(flag.group()) + "=true");
     rewritten = rewritten.replaceAll("--to (\\S+)", "-Dmigrax.to=$1");
     if (goal.equals("import")) {
-      rewritten = rewritten.replaceAll("^ (flyway|liquibase)\\b", " -Dmigrax.from=$1");
+      rewritten = rewritten.replaceAll("^ (flyway|liquibase|database)\\b", " -Dmigrax.from=$1");
+    } else if (goal.equals("baseline")) {
+      rewritten = rewritten.replaceAll("^ (\\S+)", " -Dmigrax.version=$1");
     } else if (goal.equals("new")) {
       rewritten = rewritten.replaceAll("^ (\\S+)", " -Dmigrax.name=$1");
     }

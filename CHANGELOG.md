@@ -8,6 +8,10 @@ All notable changes to Migrax are listed here. The format follows
 
 ### Added
 
+- `migrax import database` adopts a database that no migration tool built (made by hand, by
+  the application's own SQL scripts or by Hibernate's `ddl-auto`): its current schema becomes
+  the first migration, recorded as applied, and the snapshot keeps its differences from the
+  entities, so the first `generate` doesn't try to rebuild it. Maven: `-Dmigrax.from=database`.
 - `lint` rule MX022 warns about a column type the database doesn't have, such as MySQL's
   `longtext`, `datetime` or `tinyint`, or `binary`, on PostgreSQL, CockroachDB or YugabyteDB.
   It usually comes from an entity's `columnDefinition` and otherwise fails only when the
