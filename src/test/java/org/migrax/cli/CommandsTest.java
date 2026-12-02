@@ -1100,6 +1100,70 @@ class CommandsTest {
   }
 
   @Test
+  void importsADatabaseThatNoMigrationToolBuilt() throws Exception {
+    // Found on ThingsBoard and Apache Ranger: the schema comes from the application's own SQL.
+    setUp();
+    existingDatabaseWithoutMigrations();
+    // Named: H2's own names for unnamed constraints (CONSTRAINT_B) collide when written out.
+    execute("CREATE TABLE audit_log (id INT, entry VARCHAR(200), "
+        + "CONSTRAINT pk_audit_log PRIMARY KEY (id))");
+
+    Result imported = cli("import", "database");
+    assertEquals(0, imported.code(), imported.all());
+    assertTrue(imported.out().contains("Wrote 0001_database_baseline.sql with 2 table(s)"),
+        imported.out());
+    assertTrue(imported.out().contains("Recorded 1 migration(s) as applied"), imported.out());
+    assertTrue(imported.out().contains("Saved .migrax/snapshot.json"), imported.out());
+    assertFalse(imported.out().contains("is still in the project"), imported.out());
+    String baseline = Files.readString(migrations().resolve("0001_database_baseline.sql"));
+    assertTrue(baseline.contains("CREATE TABLE audit_log"), baseline);
+    Result generate = cli("generate");
+    assertTrue(generate.out().contains("No changes detected."), generate.out());
+
+    // A new database gets the table no entity maps too.
+    String fresh = "jdbc:h2:mem:commands_" + (++databases) + ";DB_CLOSE_DELAY=-1";
+    Result migrate = cli("migrate", "--url", fresh);
+    assertEquals(0, migrate.code(), migrate.all());
+    try (java.sql.Connection connection = DriverManager.getConnection(fresh);
+         java.sql.ResultSet rows = connection.createStatement().executeQuery(
+             "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
+                 + "WHERE LOWER(TABLE_NAME) = 'audit_log'")) {
+      rows.next();
+      assertEquals(1, rows.getInt(1));
+    }
+
+    // Once there are migrations, the import is refused.
+    Result again = cli("import", "database");
+    assertEquals(1, again.code(), again.all());
+    assertTrue(again.err().contains("migrax baseline <migration>"), again.err());
+  }
+
+  @Test
+  void importingADatabaseIsRefusedWhereThereIsNothingToAdopt() throws Exception {
+    setUp();
+    // No tables: a wrong URL or schema, not a database to adopt.
+    Result empty = cli("import", "database");
+    assertEquals(1, empty.code(), empty.all());
+    assertTrue(empty.err().contains("has no tables"), empty.err());
+
+    // Migrax's history, though the migration files are gone.
+    generateAndMigrate();
+    try (Stream<Path> files = Files.walk(migrations())) {
+      files.sorted(java.util.Comparator.reverseOrder()).forEach(file -> file.toFile().delete());
+    }
+    Result managed = cli("import", "database");
+    assertEquals(1, managed.code(), managed.all());
+    assertTrue(managed.err().contains("migration history"), managed.err());
+
+    // Another tool's history: that tool's import keeps it.
+    execute("DROP TABLE migrax_history");
+    execute("CREATE TABLE \"flyway_schema_history\" (\"installed_rank\" INT)");
+    Result flyway = cli("import", "database");
+    assertEquals(1, flyway.code(), flyway.all());
+    assertTrue(flyway.err().contains("migrax import flyway"), flyway.err());
+  }
+
+  @Test
   void anImportRefusesDatabaseNamesAMigrationCannotHold() throws Exception {
     setUp();
     existingDatabaseWithoutMigrations();

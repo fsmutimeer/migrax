@@ -44,6 +44,10 @@ class MavenHintsTest {
     assertEquals("Run 'mvn migrax:import -Dmigrax.from=liquibase' or "
             + "'mvn migrax:new -Dmigrax.name=<name>'.",
         AbstractMigraxMojo.mavenHints("Run 'migrax import liquibase' or 'migrax new <name>'."));
+    assertEquals("Use 'mvn migrax:import -Dmigrax.from=database'.",
+        AbstractMigraxMojo.mavenHints("Use 'migrax import database'."));
+    assertEquals("Record them with 'mvn migrax:baseline -Dmigrax.version=<migration>'.",
+        AbstractMigraxMojo.mavenHints("Record them with 'migrax baseline <migration>'."));
     assertEquals("Run 'mvn migrax:generate' first, or pass -Dmigrax.entities=true.",
         AbstractMigraxMojo.mavenHints("Run 'migrax generate' first, or pass --entities."));
     assertEquals("Back up the database, then rerun with -Dmigrax.confirm=true.",

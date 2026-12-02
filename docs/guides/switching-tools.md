@@ -6,7 +6,8 @@ description: "Move a project from Flyway or Liquibase to Migrax: import the exis
 
 A project that already manages its database with Flyway or Liquibase can move to Migrax with
 one command, without running anything again on the database. `migrax import` reads the other
-tool's history and records it in Migrax's own history (`migrax_history`).
+tool's history and records it in Migrax's own history (`migrax_history`). A database that no
+migration tool built is adopted the same way, with `migrax import database`.
 
 ## From Flyway
 
@@ -92,6 +93,29 @@ another file name.
 The baseline has no rows. When Liquibase's changes filled tables (`loadData`, `insert`), the
 import names them; a new database needs those rows from a migration of its own (see
 [Limitations](../reference/limitations.md#reading-an-existing-database)).
+
+## From a database without a migration tool
+
+A database made by hand, by the application's own SQL scripts, or by Hibernate's schema
+generation (Spring's `ddl-auto`) has no migration history. The import writes its current
+schema as the first migration and records it as applied:
+
+```console
+$ migrax import database
+Wrote 0001_database_baseline.sql with 118 table(s) from the current schema.
+Recorded 1 migration(s) as applied.
+Saved .migrax/snapshot.json: the entities, as far as the database has them.
+Next: run 'migrax generate'. The database has everything the entities map, so it should find no changes.
+```
+
+A new database is then made from that file, with the tables no entity maps and the definitions
+the entities describe differently. Without the import, the first `migrax generate` makes the
+database match the entities instead, which can mean many changes on a database that grew on its
+own. The import is refused when the project already has migrations (use
+`migrax baseline <migration>` to record the ones the database has), when the database already
+has Migrax's history, when it has no tables, and when it has Flyway's or Liquibase's history
+table (use `migrax import flyway` or `migrax import liquibase`). A project that already has a
+snapshot keeps it.
 
 ## The snapshot
 

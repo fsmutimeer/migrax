@@ -25,8 +25,8 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Adopts databases managed by Flyway or Liquibase, so a team can switch to Migrax with one
- * command and without re-running anything.
+ * Adopts existing databases, managed by Flyway or Liquibase or built without a migration tool,
+ * so a team can switch to Migrax with one command and without re-running anything.
  *
  * @since 0.1.0
  */
@@ -246,6 +246,41 @@ public final class Importer {
   }
 
   /**
+   * The migration tool whose history table the database has: "flyway", "liquibase", or null.
+   *
+   * @since 0.20.1
+   */
+  public static String managedBy(Connection connection) {
+    // From the table list: no query fails (and gets logged) on the usual database without one.
+    if (listedName(connection, "flyway_schema_history") != null) {
+      return "flyway";
+    }
+    return listedName(connection, "databasechangelog") != null ? "liquibase" : null;
+  }
+
+  /**
+   * Adopts a database that no migration tool built (by hand, or by the application's own SQL
+   * scripts): writes its current schema as a baseline migration, so new databases are made the
+   * same way, and records it as applied here.
+   *
+   * @param dialect the database's dialect
+   * @param baselineName the migration's file name, with or without {@code .sql}
+   * @param schema the schema read, or null for the connection's default
+   * @param entities the project's entity model, or null to read the tables only
+   * @since 0.20.1
+   */
+  public static Report database(Connection connection, Dialect dialect, Path folder,
+                                String baselineName, String schema, SchemaModel entities)
+      throws Exception {
+    Path file = baselineFile(folder, baselineName);
+    SchemaModel current = writeBaseline(connection, dialect, file, schema, entities,
+        "Baseline imported from the database on " + LocalDate.now() + ".");
+    int recorded = new MigrationRunner().markApplied(connection, List.of(Migration.load(file)));
+    return new Report(recorded, List.of("Wrote " + file.getFileName() + " with "
+        + current.tables().size() + " table(s) from the current schema."), file);
+  }
+
+  /**
    * Adopts a Liquibase-managed database: writes a baseline migration with the current schema
    * (so new environments can be created from it) and records it as applied here.
    */
@@ -286,7 +321,7 @@ public final class Importer {
       throw new IllegalStateException("No DATABASECHANGELOG table found; this database does "
           + "not look like it is managed by Liquibase.");
     }
-    Path file = folder.resolve(baselineName.endsWith(".sql") ? baselineName : baselineName + ".sql");
+    Path file = baselineFile(folder, baselineName);
     SchemaModel current = writeBaseline(connection, dialect, file, schema, entities,
         "Baseline imported from Liquibase on " + LocalDate.now() + " (" + changeSets
             + " change sets).");
@@ -306,6 +341,11 @@ public final class Importer {
           + " without them: put the rows it needs in a migration ('migrax new <name>').");
     }
     return new Report(recorded, notes, file);
+  }
+
+  /** The baseline migration's file: {@code name}, with {@code .sql} added when missing. */
+  private static Path baselineFile(Path folder, String name) {
+    return folder.resolve(name.endsWith(".sql") ? name : name + ".sql");
   }
 
   /**

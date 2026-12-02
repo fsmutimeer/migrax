@@ -20,7 +20,7 @@ import java.sql.Connection;
 import java.util.List;
 import java.util.Locale;
 
-/** {@code migrax import}: adopt a database managed by Flyway or Liquibase. */
+/** {@code migrax import}: adopt a database that Flyway, Liquibase or no tool built. */
 final class ImportCommand implements Command {
 
   @Override
@@ -35,12 +35,12 @@ final class ImportCommand implements Command {
 
   @Override
   public String summary() {
-    return "Adopt a database managed by another migration tool";
+    return "Adopt an existing database (Flyway, Liquibase or none)";
   }
 
   @Override
   public String usage() {
-    return "migrax import flyway|liquibase";
+    return "migrax import flyway|liquibase|database";
   }
 
   @Override
@@ -51,9 +51,12 @@ final class ImportCommand implements Command {
         Flyway files don't create the tables (Hibernate made them), it also writes the
         current schema as a baseline migration, B<version>__migrax_baseline.sql.
         liquibase: writes a baseline migration with the current schema and records it.
-        Then it lists the dependencies, build plugins and settings of Flyway or Liquibase
-        still in the project or in other modules of its build, each with its file and line,
-        so you can remove them.
+        For flyway and liquibase it then lists the dependencies, build plugins and settings
+        of the tool still in the project or in other modules of its build, each with its
+        file and line, so you can remove them.
+        database: writes the current schema as the first migration and records it, for a
+        database no migration tool built (made by hand or by the application's own scripts);
+        refused when the project already has migrations.
         With entities, it also saves the snapshot: the entities, as far as the database
         has them. The next 'migrax generate' then writes only what the database lacks and
         later entity changes; it never undoes what the database has in its own way.
@@ -74,28 +77,35 @@ final class ImportCommand implements Command {
     PrintStream out = context.out();
     if (args.positionals.size() < 2) {
       throw new UsageException("Missing what to import from.",
-          "Usage: migrax import flyway  or  migrax import liquibase");
+          "Usage: migrax import flyway, migrax import liquibase or migrax import database");
     }
     String source = args.positionals.get(1).toLowerCase(Locale.ROOT);
     project.requireUrl();
     Path folder = project.migrations();
     String schema = args.option("--schema");
     String name = null;
-    if (source.equals("liquibase")) {
+    boolean database = source.equals("database");
+    if (source.equals("liquibase") || database) {
+      if (database && !project.migrationsToRun(true).isEmpty()) {
+        throw new UsageException("There are migrations in " + project.displayMigrations()
+            + " already, so the database's schema can't become the first one.",
+            "Record the ones the database already has with 'migrax baseline <migration>'.");
+      }
       name = args.option("--name");
       if (Project.blank(name)) {
-        name = String.format(Locale.ROOT, "%04d_liquibase_baseline",
-            MigrationFiles.nextNumber(folder));
+        name = String.format(Locale.ROOT, "%04d_%s_baseline",
+            MigrationFiles.nextNumber(folder), source);
       }
     } else if (!source.equals("flyway")) {
       throw new UsageException("Unknown source '" + source + "'.",
-          "Use 'migrax import flyway' or 'migrax import liquibase'.");
+          "Use 'migrax import flyway', 'migrax import liquibase' or 'migrax import database'.");
     }
+    boolean strict = !source.equals("flyway");
     // Before connecting: reading the entities may rebuild the class loader the driver is in.
-    Dialect dialect = source.equals("liquibase") ? project.dialect(false, out)
+    Dialect dialect = strict ? project.dialect(false, out)
         : tolerant(() -> project.dialect(false, out));
     SchemaModel entities = dialect == null ? null
-        : source.equals("liquibase") ? entities(project, dialect)
+        : strict ? entities(project, dialect)
         : tolerant(() -> entities(project, dialect));
     boolean keptSnapshot = entities != null && Files.exists(project.snapshot());
     Importer.Report report;
@@ -105,14 +115,30 @@ final class ImportCommand implements Command {
       // Read before anything is written, so a failure leaves no half-done import.
       if (dialect != null) {
         // The import may write the database's names into a baseline migration (always for
-        // Liquibase; for Flyway when its files don't create the tables), and that can't be
-        // told before the history is read: names a migration can't hold refuse the import.
-        Names.check(DatabaseSchemaReader.readAsIs(connection, schema), "the database");
+        // Liquibase and a database; for Flyway when its files don't create the tables, which
+        // can't be told before the history is read): names it can't hold refuse the import.
+        SchemaModel model = DatabaseSchemaReader.readAsIs(connection, schema);
+        Names.check(model, "the database");
+        if (database && model.tables().isEmpty()) {
+          throw new UsageException("The database has no tables, so there is nothing to import.",
+              "Check --url and --schema; for a new project run 'migrax generate'.");
+        }
+      }
+      if (database && !context.migrationRunner().applied(connection).isEmpty()) {
+        throw new UsageException("The database already has Migrax's migration history.",
+            "Run 'migrax status' to see it; there is nothing to import.");
+      }
+      String otherTool = database ? Importer.managedBy(connection) : null;
+      if (otherTool != null) {
+        String shown = otherTool.equals("flyway") ? "Flyway" : "Liquibase";
+        throw new UsageException("The database has " + shown + "'s history table.",
+            "Use 'migrax import " + otherTool + "': it keeps what " + shown + " recorded.");
       }
       if (entities != null && !keptSnapshot) {
         adoption = adoption(project, connection, dialect, entities, schema);
       }
-      report = source.equals("flyway")
+      report = database ? Importer.database(connection, dialect, folder, name, schema, entities)
+          : source.equals("flyway")
           ? Importer.flyway(connection, dialect, folder, args.option("--table"), schema,
               entities)
           : Importer.liquibase(connection, dialect, folder, name, schema, entities,
@@ -144,6 +170,10 @@ final class ImportCommand implements Command {
               + "and sequences that the entities map and the database lacks.");
     } else if (keptSnapshot) {
       out.println("Kept the existing snapshot " + project.display(project.snapshot()) + ".");
+    }
+    if (database) {
+      out.println("Next: " + generate);
+      return OK;
     }
     String tool = source.equals("flyway") ? "Flyway" : "Liquibase";
     List<ImportLeftovers.Leftover> leftovers =
