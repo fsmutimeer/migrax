@@ -48,7 +48,8 @@ public final class CockroachDialect extends PostgresDialect {
   /**
    * CockroachDB has no extensions that own tables: no need to ask. Its {@code pg_index} is an
    * emulation of PostgreSQL's that PostgreSQL's index query isn't tested against, so indexes are
-   * read as plain column lists, as before.
+   * read as plain column lists, as before. Its {@code pg_depend} doesn't reliably say which
+   * column owns a sequence, so standalone sequences can't be told apart.
    */
   @Override
   public SchemaCatalog schemaCatalog() {
@@ -56,6 +57,12 @@ public final class CockroachDialect extends PostgresDialect {
       @Override
       public Set<String> extensionObjects(Connection connection, String schema) {
         return Set.of();
+      }
+
+      @Override
+      public java.util.Map<String, org.migrax.model.SchemaModel.Sequence> standaloneSequences(
+          Connection connection, String schema) {
+        return null;
       }
 
       /** CockroachDB partitions rows of one table; it has no partition tables to leave out. */

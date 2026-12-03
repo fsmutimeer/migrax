@@ -42,6 +42,12 @@ final class Names {
       for (SchemaModel.Column column : table.columns()) {
         check(column.name(), "A column of " + in, source);
         check(column.sequenceName(), "A sequence of " + in, source);
+        // Written into migrations as it is, inside parentheses: like an index condition, it
+        // must not end the statement (a planted snapshot).
+        if (column.generated() != null) {
+          checkSql(column.generated().expression(), "Column " + column.name() + " of " + in,
+              "generated expression", source);
+        }
       }
       if (table.primaryKey() != null) {
         check(table.primaryKey().constraintName(), "The primary key of " + in, source);

@@ -475,8 +475,10 @@ public final class Importer {
   private static SchemaModel writeBaseline(Connection connection, Dialect dialect, Path file,
                                            String schema, SchemaModel entities, String origin)
       throws Exception {
-    SchemaModel current = entities == null ? DatabaseSchemaReader.readAsIs(connection, schema)
-        : org.migrax.diff.DatabaseBaseline.readAsIs(connection, schema, entities);
+    // Without entities (they couldn't be read), an empty model: the same reading, with the
+    // standalone sequence defaults.
+    SchemaModel current = org.migrax.diff.DatabaseBaseline.readAsIs(connection, schema,
+        entities == null ? SchemaModel.empty() : entities);
     if (Files.exists(file)) {
       throw new IllegalStateException("Migration already exists: " + file);
     }

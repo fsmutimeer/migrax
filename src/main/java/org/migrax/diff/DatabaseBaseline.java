@@ -6,7 +6,10 @@ import org.migrax.model.SchemaModel;
 import org.migrax.plugin.DatabaseSchemaReader;
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
 
 /**
  * How the first {@code generate} of a project, which has no snapshot yet, compares the entities
@@ -71,11 +74,16 @@ public final class DatabaseBaseline {
     if (!asIs && DatabaseSchemaReader.foldsNames(connection)) {
       database = database.withNameCaseFrom(entities);
     }
+    // By connection: the product name doesn't tell CockroachDB or YugabyteDB from PostgreSQL.
+    Optional<Dialect> dialect = Dialects.forConnection(connection);
     if (asIs) {
-      return withSequenceDefaults(database, entities);
+      // Only a baseline that rebuilds the database keeps standalone sequence defaults; the
+      // first generate compares with the entities, which name no such sequences.
+      return withStandaloneSequences(withSequenceDefaults(database, entities),
+          dialect.map(d -> d.schemaCatalog().standaloneSequences(connection, schema))
+              .orElse(null));
     }
-    boolean keepsComments = Dialects.forProduct(connection.getMetaData()
-        .getDatabaseProductName()).map(Dialect::keepsComments).orElse(true);
+    boolean keepsComments = dialect.map(Dialect::keepsComments).orElse(true);
     return withEntityChecks(withSequenceDefaults(database, entities), entities, keepsComments);
   }
 
@@ -188,11 +196,47 @@ public final class DatabaseBaseline {
   }
 
   /**
+   * Columns whose default takes the next value of a sequence no column owns keep that default,
+   * and the baseline creates the sequence: they are not identity columns, which would count on
+   * their own (DHIS2's changelog tables, whose rows its own SQL inserts). A {@code serial}
+   * column's own sequence stays an identity column, which works the same.
+   *
+   * @param standalone {@link org.migrax.dialect.SchemaCatalog#standaloneSequences}, or null
+   */
+  static SchemaModel withStandaloneSequences(SchemaModel database,
+                                             Map<String, SchemaModel.Sequence> standalone) {
+    if (standalone == null || standalone.isEmpty()) {
+      return database;
+    }
+    List<SchemaModel.Sequence> sequences = new ArrayList<>(database.sequences());
+    List<SchemaModel.Table> tables = new ArrayList<>();
+    for (SchemaModel.Table table : database.tables()) {
+      List<SchemaModel.Column> columns = table.columns().stream().map(c -> {
+        SchemaModel.Sequence sequence = c.identity() && c.sequenceName() != null
+            ? standalone.get(c.sequenceName().toLowerCase(java.util.Locale.ROOT)) : null;
+        if (sequence == null) {
+          return c;
+        }
+        if (sequences.stream().noneMatch(s -> s.name().equalsIgnoreCase(sequence.name()))) {
+          sequences.add(sequence);
+        }
+        return new SchemaModel.Column(c.name(), c.sqlType(), c.nullable(), c.length(),
+            c.precision(), c.scale(), c.defaultValue(), c.unique(), false, c.sequenceName(),
+            c.logicalType(), c.comment(), c.generated());
+      }).toList();
+      tables.add(new SchemaModel.Table(table.name(), columns, table.primaryKey(), table.indexes(),
+          table.foreignKeys(), table.checks(), table.comment()));
+    }
+    return new SchemaModel(tables, sequences);
+  }
+
+  /**
    * Ids that take their value from the entity's own sequence. Migrax writes them with a
    * {@code DEFAULT nextval('customer_seq')}, which PostgreSQL's driver reports as an
    * auto-increment column; they are not identity columns. Columns whose default uses any other
    * sequence (such as a legacy {@code serial} column) keep the identity flag the database
-   * reports.
+   * reports; a baseline that rebuilds the database then also keeps a sequence no column owns
+   * ({@link #withStandaloneSequences}).
    */
   static SchemaModel withSequenceDefaults(SchemaModel database, SchemaModel entities) {
     java.util.List<SchemaModel.Table> tables = new java.util.ArrayList<>();

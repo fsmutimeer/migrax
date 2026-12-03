@@ -22,6 +22,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -80,6 +81,7 @@ class DatabaseEngineIT {
       new Check("quote in an index column", DatabaseEngineIT::exerciseQuoteInIndexColumn),
       new Check("MySQL declared types", DatabaseEngineIT::exerciseMySqlDeclaredTypes),
       new Check("generated columns", DatabaseEngineIT::exerciseGeneratedColumns),
+      new Check("standalone sequences", DatabaseEngineIT::exerciseStandaloneSequences),
       new Check("schema file", DatabaseEngineIT::exerciseSchemaFile),
       new Check("PostgreSQL table lock timeout", DatabaseEngineIT::exerciseTableLockTimeout));
 
@@ -1331,7 +1333,8 @@ class DatabaseEngineIT {
   /**
    * Generated columns are read as such, not as defaults (DHIS2's organisationunit.path), and the
    * table they are written back to has them again; on PostgreSQL the schema's own function the
-   * expression calls is part of what a baseline writes.
+   * expression calls, and the functions that one calls, are part of what a baseline writes,
+   * before the tables.
    */
   private static void exerciseGeneratedColumns(Database database) throws Exception {
     try (Connection connection = database.connect()) {
@@ -1348,8 +1351,14 @@ class DatabaseEngineIT {
       }
       try (Statement statement = connection.createStatement()) {
         if (postgres) {
+          // gen_join calls gen_separator, which reads a table: a baseline creates both before
+          // any table.
+          statement.execute("CREATE TABLE gen_settings (separator VARCHAR(1))");
+          statement.execute("CREATE FUNCTION gen_separator() RETURNS varchar LANGUAGE sql "
+              + "STABLE AS $$ SELECT coalesce(max(separator), '/') FROM gen_settings $$");
           statement.execute("CREATE FUNCTION gen_join(parts varchar[]) RETURNS varchar "
-              + "LANGUAGE sql IMMUTABLE AS $$ SELECT '/' || array_to_string(parts, '/') $$");
+              + "LANGUAGE plpgsql IMMUTABLE AS $$ BEGIN RETURN '/' || "
+              + "array_to_string(parts, gen_separator()); END $$");
           statement.execute("CREATE TABLE gen_source (id INT PRIMARY KEY, "
               + "first_name VARCHAR(20), last_name VARCHAR(20), parts VARCHAR(11)[], "
               + "full_name VARCHAR(41) GENERATED ALWAYS AS (first_name || ' ' || last_name) "
@@ -1374,8 +1383,22 @@ class DatabaseEngineIT {
               id + ": " + table.column("path"));
           List<String> functions = dialect.schemaCatalog().functionDefinitions(connection, null,
               read);
-          assertEquals(1, functions.size(), id + ": " + functions);
-          assertTrue(functions.get(0).contains("gen_join"), id + ": " + functions);
+          assertEquals(4, functions.size(), id + ": " + functions);
+          assertEquals("SET check_function_bodies = false", functions.get(0), id);
+          assertTrue(functions.get(1).contains("gen_join"), id + ": " + functions);
+          assertTrue(functions.get(2).contains("gen_separator"), id + ": " + functions);
+          assertEquals("RESET check_function_bodies", functions.get(3), id);
+          // They run before the tables, in an empty schema.
+          execute(connection, "CREATE SCHEMA gen_empty");
+          try {
+            execute(connection, "SET search_path = gen_empty");
+            for (String function : functions) {
+              execute(connection, function.replace("public.", "gen_empty."));
+            }
+          } finally {
+            execute(connection, "SET search_path = public");
+            execute(connection, "DROP SCHEMA gen_empty CASCADE");
+          }
         } else {
           assertFalse(table.column("initials").generated().stored(),
               id + ": " + table.column("initials"));
@@ -1401,9 +1424,60 @@ class DatabaseEngineIT {
           statement.execute("DROP TABLE gen_source");
           if (postgres) {
             statement.execute("DROP FUNCTION gen_join(varchar[])");
+            statement.execute("DROP FUNCTION gen_separator()");
+            statement.execute("DROP TABLE gen_settings");
           }
         }
       }
+    }
+  }
+
+  /**
+   * A column whose default takes the next value of a sequence no column owns keeps that default
+   * in an import baseline, and the baseline creates the sequence (DHIS2's changelog tables);
+   * serial and identity columns stay identity columns.
+   */
+  private static void exerciseStandaloneSequences(Database database) throws Exception {
+    try (Connection connection = database.connect()) {
+      org.migrax.dialect.Dialect dialect =
+          org.migrax.dialect.Dialects.forConnection(connection).orElseThrow();
+      String id = dialect.id();
+      if (!List.of("postgresql", "yugabytedb").contains(id)) {
+        return;
+      }
+      execute(connection, "CREATE SEQUENCE solo_seq START 10 INCREMENT 5");
+      execute(connection, "CREATE SEQUENCE loose_seq");
+      try {
+        execute(connection, "CREATE TABLE solo_log (id BIGINT PRIMARY KEY "
+            + "DEFAULT nextval('solo_seq'), counted SERIAL, "
+            + "numbered BIGINT GENERATED BY DEFAULT AS IDENTITY, other BIGINT)");
+        execute(connection, "ALTER SEQUENCE loose_seq OWNED BY solo_log.other");
+        execute(connection, "ALTER SEQUENCE loose_seq OWNED BY NONE");
+        Map<String, SchemaModel.Sequence> standalone =
+            dialect.schemaCatalog().standaloneSequences(connection, null);
+        assertEquals(new SchemaModel.Sequence("solo_seq", 10L, 5L), standalone.get("solo_seq"),
+            id + ": " + standalone);
+        assertTrue(standalone.containsKey("loose_seq"), id + ": " + standalone);
+        assertFalse(standalone.keySet().stream().anyMatch(name -> name.startsWith("solo_log")),
+            id + ": " + standalone);
+
+        SchemaModel.Table table = org.migrax.diff.DatabaseBaseline
+            .readAsIs(connection, null, SchemaModel.empty()).table("solo_log");
+        assertFalse(table.column("id").identity(), id + ": " + table.column("id"));
+        assertEquals("solo_seq", table.column("id").sequenceName(), id);
+        assertTrue(table.column("counted").identity(), id + ": " + table.column("counted"));
+        assertTrue(table.column("numbered").identity(), id + ": " + table.column("numbered"));
+      } finally {
+        execute(connection, "DROP TABLE IF EXISTS solo_log");
+        execute(connection, "DROP SEQUENCE IF EXISTS solo_seq");
+        execute(connection, "DROP SEQUENCE IF EXISTS loose_seq");
+      }
+    }
+  }
+
+  private static void execute(Connection connection, String sql) throws SQLException {
+    try (Statement statement = connection.createStatement()) {
+      statement.execute(sql);
     }
   }
 

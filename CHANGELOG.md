@@ -33,7 +33,8 @@ All notable changes to Migrax are listed here. The format follows
   dropped and re-added them.
 - Generated columns (`GENERATED ALWAYS AS (...) STORED` or `VIRTUAL`) are read from PostgreSQL,
   YugabyteDB, MySQL and MariaDB and written back as generated columns. A baseline written by
-  `import` or the first `generate` also creates the schema's own functions they call. Before,
+  `import` or the first `generate` also creates the schema's own functions they call (and the
+  functions those call), before the tables, on PostgreSQL. Before,
   the expression became a `DEFAULT`, which no database accepts, so the baseline failed on a new
   database.
 - Without a `hibernate.dialect` setting, the entities are read with the project's own Hibernate
@@ -43,6 +44,8 @@ All notable changes to Migrax are listed here. The format follows
 
 ### Security
 
+- A generated column's expression from the snapshot or the database is refused (MXE120) when it
+  could end the statement, like an index condition: it is written into migrations as it is.
 - The check that refuses SQL in an index condition or key option that could end the statement
   (MXE120) also reads quotes the ways the statement splitter and the drivers do: backticks,
   brackets and backslash escapes, and refuses dollar quotes and lines such as `GO`. A planted
@@ -76,6 +79,10 @@ All notable changes to Migrax are listed here. The format follows
 - A baseline keeps a column's `DEFAULT nextval(...)` when an entity takes ids from that
   sequence through its id generator. Before, the default was left out, and inserts that rely on
   it failed on a database built from the baseline.
+- An import baseline on PostgreSQL keeps a column's `DEFAULT nextval(...)` and creates the
+  sequence when no column owns it (a sequence shared or made on its own, not a `serial`'s).
+  Before, the column became an identity column with its own count, and the sequence was
+  missing.
 - `import liquibase` finds Liquibase's history table under another name (its
   `databaseChangeLogTableName` setting, such as `liquibasechangelog`) by its columns, or as
   `--table` names it, and leaves both of Liquibase's tables out of the baseline and of drift.

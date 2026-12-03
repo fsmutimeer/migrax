@@ -27,6 +27,10 @@ import java.util.Set;
  */
 public class SchemaCatalog {
 
+  /** A name followed by an opening parenthesis: a call, in SQL text. */
+  private static final java.util.regex.Pattern CALL =
+      java.util.regex.Pattern.compile("([A-Za-z_][A-Za-z0-9_$]*)\\s*\\(");
+
   /** A catalog with the standard JDBC behavior. */
   public SchemaCatalog() {}
 
@@ -130,7 +134,7 @@ public class SchemaCatalog {
    * @param connection the connection
    * @param schema the schema read, or null for the connection's default
    * @param model the schema read from the database
-   * @return complete CREATE statements without the closing semicolon, in the order to run them
+   * @return the statements without their closing semicolon, in the order to run them
    * @since 0.20.1
    */
   public List<String> functionDefinitions(Connection connection, String schema,
@@ -138,28 +142,45 @@ public class SchemaCatalog {
     return List.of();
   }
 
+  /**
+   * The schema's sequences that no column owns (not a {@code serial} column's), by lower-case
+   * name, with their start and increment. A column whose default takes the next value of one is
+   * no identity column: a baseline keeps its {@code DEFAULT} and creates the sequence (DHIS2's
+   * trackedentitychangelog_sequence, which its own SQL inserts rely on).
+   *
+   * @param connection the connection
+   * @param schema the schema read, or null for the connection's default
+   * @return the sequences, or null when this database's can't be told apart (the default)
+   * @since 0.20.1
+   */
+  public Map<String, SchemaModel.Sequence> standaloneSequences(Connection connection,
+                                                               String schema) {
+    return null;
+  }
+
   /** The names called in the model's generated columns, defaults and checks: {@code f(}. */
-  protected static java.util.Set<String> calledNames(SchemaModel model) {
+  static java.util.Set<String> calledNames(SchemaModel model) {
     java.util.Set<String> names = new java.util.TreeSet<>();
-    java.util.regex.Pattern call =
-        java.util.regex.Pattern.compile("([A-Za-z_][A-Za-z0-9_$]*)\\s*\\(");
     for (SchemaModel.Table table : model.tables()) {
-      List<String> expressions = new ArrayList<>();
       for (SchemaModel.Column column : table.columns()) {
         if (column.generated() != null) {
-          expressions.add(column.generated().expression());
+          names.addAll(calledNames(column.generated().expression()));
         }
         if (column.defaultValue() != null) {
-          expressions.add(column.defaultValue());
+          names.addAll(calledNames(column.defaultValue()));
         }
       }
-      table.checks().forEach(check -> expressions.add(check.expression()));
-      for (String expression : expressions) {
-        java.util.regex.Matcher matcher = call.matcher(expression);
-        while (matcher.find()) {
-          names.add(matcher.group(1));
-        }
-      }
+      table.checks().forEach(check -> names.addAll(calledNames(check.expression())));
+    }
+    return names;
+  }
+
+  /** The names called in SQL text: {@code f(}, also in a function's body. */
+  static java.util.Set<String> calledNames(String sql) {
+    java.util.Set<String> names = new java.util.TreeSet<>();
+    java.util.regex.Matcher matcher = CALL.matcher(sql);
+    while (matcher.find()) {
+      names.add(matcher.group(1));
     }
     return names;
   }
