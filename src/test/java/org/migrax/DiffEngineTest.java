@@ -41,6 +41,50 @@ class DiffEngineTest {
     assertInstanceOf(AddColumn.class, operations.get(0));
   }
 
+  // Hibernate 5's PostgreSQL dialects name the standard types int4, int8, bool and float8; the
+  // database reader says integer, bigint, boolean and double (DHIS2: 199 int4 columns changed).
+  @Test
+  void typeAliasesOfTheLogicalTypeAreNoChange() {
+    var database = new SchemaModel(List.of(new SchemaModel.Table("t", List.of(
+        new SchemaModel.Column("a", "integer", false, null, null, null, null, false, false, null,
+            "integer"),
+        new SchemaModel.Column("b", "bigint", false, null, null, null, null, false, false, null,
+            "bigint"),
+        new SchemaModel.Column("c", "boolean", true, null, null, null, null, false, false, null,
+            "boolean"),
+        new SchemaModel.Column("d", "double", true, null, null, null, null, false, false, null,
+            "double"),
+        new SchemaModel.Column("e", "integer", true, null, null, null, null, false, false, null,
+            "integer"),
+        new SchemaModel.Column("f", "integer", true, null, null, null, null, false, false, null,
+            "integer"),
+        new SchemaModel.Column("g", "double", true, null, null, null, null, false, false, null,
+            "double")),
+        null, List.of(), List.of())));
+    var entities = new SchemaModel(List.of(new SchemaModel.Table("t", List.of(
+        new SchemaModel.Column("a", "int4", false, null, null, null, null, false, false, null,
+            "integer"),
+        new SchemaModel.Column("b", "int8", false, null, null, null, null, false, false, null,
+            "bigint"),
+        new SchemaModel.Column("c", "bool", true, null, null, null, null, false, false, null,
+            "boolean"),
+        new SchemaModel.Column("d", "float8", true, null, null, null, null, false, false, null,
+            "double"),
+        new SchemaModel.Column("e", "int2", true, null, null, null, null, false, false, null,
+            "integer"),
+        new SchemaModel.Column("f", "INT", true, null, null, null, null, false, false, null,
+            "integer"),
+        new SchemaModel.Column("g", "double  precision", true, null, null, null, null, false,
+            false, null, "double")),
+        null, List.of(), List.of())));
+
+    var operations = new DiffEngine().diff(database, entities);
+
+    // int2 is smallint, narrower than the logical integer: still a change.
+    assertEquals(1, operations.size());
+    assertEquals("e", ((AlterColumn) operations.get(0)).after().name());
+  }
+
   // Databases that commit each DDL statement keep the old column when an add or alter fails.
   @Test
   void dropsColumnsAfterAddingAndChangingTheOthers() {

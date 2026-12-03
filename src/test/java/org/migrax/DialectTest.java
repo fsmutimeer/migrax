@@ -17,6 +17,47 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DialectTest {
+  // DHIS2's organisationunit.path, GENERATED ALWAYS AS (ou_path_join(patharray)) STORED, came
+  // out as a DEFAULT before 0.20.1. Each database's spelling of a generated column:
+  @Test
+  void writesGeneratedColumnsInEachDatabasesSpelling() {
+    SchemaModel.Column stored = new SchemaModel.Column("path", "varchar", false, null, null,
+        null, null, false, false, null, "varchar", null,
+        new SchemaModel.Generated("ou_path_join(patharray)", true));
+    SchemaModel.Column virtual = new SchemaModel.Column("initials", "varchar", true, 2, null,
+        null, null, false, false, null, "varchar", null,
+        new SchemaModel.Generated("left(name, 2)", false));
+    CreateTable create = new CreateTable(new SchemaModel.Table("unit",
+        List.of(stored, virtual), null, List.of(), List.of()));
+    java.util.Map<Dialect, List<String>> expected = new java.util.LinkedHashMap<>();
+    expected.put(new PostgresDialect(), List.of(
+        "path varchar(255) GENERATED ALWAYS AS (ou_path_join(patharray)) STORED NOT NULL",
+        "initials varchar(2) GENERATED ALWAYS AS (left(name, 2)) VIRTUAL"));
+    expected.put(new MySqlDialect(), List.of(
+        "path varchar(255) GENERATED ALWAYS AS (ou_path_join(patharray)) STORED NOT NULL",
+        "initials varchar(2) GENERATED ALWAYS AS (left(name, 2)) VIRTUAL"));
+    expected.put(new MariaDbDialect(), List.of(
+        "path varchar(255) GENERATED ALWAYS AS (ou_path_join(patharray)) STORED NOT NULL"));
+    expected.put(new CockroachDialect(), List.of(
+        "path varchar(255) AS (ou_path_join(patharray)) STORED NOT NULL",
+        "initials varchar(2) AS (left(name, 2)) VIRTUAL"));
+    expected.put(new SqlServerDialect(), List.of("path AS (ou_path_join(patharray)) PERSISTED",
+        "initials AS (left(name, 2))"));
+    expected.put(new OracleDialect(), List.of(
+        "GENERATED ALWAYS AS (ou_path_join(patharray)) VIRTUAL"));
+    expected.put(new H2Dialect(), List.of(
+        "GENERATED ALWAYS AS (ou_path_join(patharray)) NOT NULL"));
+    expected.put(new HsqldbDialect(), List.of(
+        "GENERATED ALWAYS AS (ou_path_join(patharray)) NOT NULL"));
+    expected.put(new DerbyDialect(), List.of(
+        "GENERATED ALWAYS AS (ou_path_join(patharray)) NOT NULL"));
+    expected.forEach((dialect, parts) -> {
+      String sql = dialect.render(create);
+      parts.forEach(part -> assertTrue(sql.contains(part), dialect.id() + ": " + sql));
+      assertFalse(sql.contains("DEFAULT"), dialect.id() + ": " + sql);
+    });
+  }
+
 
   @Test
   void cockroachRunsTypeChangesThatRewriteOutsideATransaction() {

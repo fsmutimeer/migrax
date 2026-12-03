@@ -63,6 +63,13 @@ public final class SqlServerDialect extends AbstractDialect {
     return "sqlserver";
   }
 
+  /** A computed column: no type, PERSISTED when stored. */
+  @Override
+  protected String generatedColumn(String name, String type, SchemaModel.Generated generated) {
+    return name + " AS (" + generated.expression() + ")"
+        + (generated.stored() ? " PERSISTED" : "");
+  }
+
   @Override
   public String historyTimestampType() {
     return "DATETIME2";

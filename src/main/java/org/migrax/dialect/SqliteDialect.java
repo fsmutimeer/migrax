@@ -325,7 +325,7 @@ public final class SqliteDialect extends AbstractDialect {
             .map(c -> !c.name().equalsIgnoreCase(x.from()) ? c : new SchemaModel.Column(x.to(),
                 c.sqlType(), c.nullable(), c.length(), c.precision(), c.scale(),
                 c.defaultValue(), c.unique(), c.identity(), c.sequenceName(), c.logicalType(),
-                c.comment()))
+                c.comment(), c.generated()))
             .toList();
         t = new SchemaModel.Table(t.name(), columns, t.primaryKey(), t.indexes(),
             t.foreignKeys(), t.checks(), t.comment());

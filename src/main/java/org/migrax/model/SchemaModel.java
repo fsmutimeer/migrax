@@ -68,7 +68,7 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
       List<Column> columns = table.columns().stream()
           .map(c -> !cols.containsKey(c.name()) ? c : new Column(cols.get(c.name()), c.sqlType(),
               c.nullable(), c.length(), c.precision(), c.scale(), c.defaultValue(), c.unique(),
-              c.identity(), c.sequenceName(), c.logicalType(), c.comment()))
+              c.identity(), c.sequenceName(), c.logicalType(), c.comment(), c.generated()))
           .toList();
       PrimaryKey key = table.primaryKey() == null ? null
           : new PrimaryKey(map.apply(table.primaryKey().columns()),
@@ -175,7 +175,7 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
             ? new Column(column.name(), existing.sqlType(), column.nullable(), existing.length(),
                 existing.precision(), existing.scale(), column.defaultValue(), column.unique(),
                 column.identity(), column.sequenceName(), existing.logicalType(),
-                column.comment())
+                column.comment(), existing.generated())
             : column);
       }
       result.add(new Table(table.name(), columns, table.primaryKey(), table.indexes(),
@@ -358,12 +358,29 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
   }
 
   /**
+   * A generated (computed) column's expression, as the database reports it: PostgreSQL's
+   * {@code GENERATED ALWAYS AS (expression) STORED}, MySQL's {@code VIRTUAL} or {@code STORED}
+   * ones. Only read from databases; entities don't declare them.
+   *
+   * @param expression the SQL expression, without the outer parentheses
+   * @param stored whether the value is stored (STORED, PERSISTED) rather than computed on read
+   * @since 0.20.1
+   */
+  public record Generated(String expression, boolean stored) {
+    public Generated { Objects.requireNonNull(expression, "expression"); }
+  }
+
+  /**
    * A column.
    *
    * @param comment the column comment, or null (since 0.5.0)
+   * @param generated how the database computes the column, or null (since 0.20.1)
    */
-  public record Column(String name, String sqlType, boolean nullable, Integer length, Integer precision, Integer scale, String defaultValue, boolean unique, boolean identity, String sequenceName, String logicalType, String comment) {
+  public record Column(String name, String sqlType, boolean nullable, Integer length, Integer precision, Integer scale, String defaultValue, boolean unique, boolean identity, String sequenceName, String logicalType, String comment, Generated generated) {
     public Column { comment = blankToNull(comment); }
+    public Column(String name, String sqlType, boolean nullable, Integer length, Integer precision, Integer scale, String defaultValue, boolean unique, boolean identity, String sequenceName, String logicalType, String comment) { this(name, sqlType, nullable, length, precision, scale, defaultValue, unique, identity, sequenceName, logicalType, comment, null); }
+    /** As before 0.20.1 for plain columns, so recorded schema readings stay as they were. */
+    @Override public String toString() { return "Column[name=" + name + ", sqlType=" + sqlType + ", nullable=" + nullable + ", length=" + length + ", precision=" + precision + ", scale=" + scale + ", defaultValue=" + defaultValue + ", unique=" + unique + ", identity=" + identity + ", sequenceName=" + sequenceName + ", logicalType=" + logicalType + ", comment=" + comment + (generated == null ? "" : ", generated=" + generated) + "]"; }
     public Column(String name, String sqlType, boolean nullable, Integer length, Integer precision, Integer scale, String defaultValue, boolean unique, boolean identity, String sequenceName, String logicalType) { this(name, sqlType, nullable, length, precision, scale, defaultValue, unique, identity, sequenceName, logicalType, null); }
     public Column(String name,String sqlType,boolean nullable,Integer length,Integer precision,Integer scale,String defaultValue,boolean unique){this(name,sqlType,nullable,length,precision,scale,defaultValue,unique,false,null,sqlType);}
   }

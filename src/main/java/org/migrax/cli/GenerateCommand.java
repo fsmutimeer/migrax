@@ -194,7 +194,7 @@ final class GenerateCommand implements Command {
       if (!hasSnapshot) {
         if (baseline) {
           Files.createDirectories(migrations);
-          Path file = writeBaseline(project, dialect, changes.previous());
+          Path file = writeBaseline(context, dialect, changes.previous());
           recordBaseline(context, file);
           printBaseline(context, file, changes.previous());
         }
@@ -260,7 +260,7 @@ final class GenerateCommand implements Command {
     }
 
     Files.createDirectories(migrations);
-    Path baselineFile = baseline ? writeBaseline(project, dialect, changes.previous()) : null;
+    Path baselineFile = baseline ? writeBaseline(context, dialect, changes.previous()) : null;
     String name;
     Path file;
     try {
@@ -368,7 +368,7 @@ final class GenerateCommand implements Command {
     PrintStream out = context.out();
     Path migrations = project.migrations();
     Files.createDirectories(migrations);
-    Path baselineFile = baseline ? writeBaseline(project, dialect, changes.previous()) : null;
+    Path baselineFile = baseline ? writeBaseline(context, dialect, changes.previous()) : null;
     String name = migrationName(context.args(), project, changes.previous(),
         changes.operations());
     String expandName = name + "_expand.sql";
@@ -555,15 +555,28 @@ final class GenerateCommand implements Command {
    * Writes {@link #BASELINE} with the schema the database already has, so an empty database can
    * be built from the migrations. It has no rollback script: undoing it would drop every table.
    */
-  private static Path writeBaseline(Project project, Dialect dialect, SchemaModel database)
-      throws Exception {
+  private static Path writeBaseline(CommandContext context, Dialect dialect,
+                                    SchemaModel database) throws Exception {
+    Project project = context.project();
     Path file = project.migrations().resolve(BASELINE + ".sql");
-    String header = "-- Baseline: the tables the database already had before its first migration."
-        + "\n-- That database records it as applied without running it; empty databases are "
-        + "created from it.\n";
+    StringBuilder header = new StringBuilder("-- Baseline: the tables the database already had "
+        + "before its first migration.\n-- That database records it as applied without running "
+        + "it; empty databases are created from it.\n");
+    // The schema's own functions that generated columns, defaults and checks call: an empty
+    // database needs them before the tables.
+    String schema = context.args().option("--schema");
+    try (Connection connection = project.connect()) {
+      if (!Project.blank(schema)) {
+        Project.useSchema(connection, schema);
+      }
+      for (String function : dialect.schemaCatalog().functionDefinitions(connection,
+          Project.blank(schema) ? null : schema, database)) {
+        header.append("\n").append(function).append(";\n");
+      }
+    }
     Files.writeString(file, MigrationSql.render(dialect,
-        new DiffEngine().diff(SchemaModel.empty(), database), header, SchemaModel.empty(),
-        database));
+        new DiffEngine().diff(SchemaModel.empty(), database), header.toString(),
+        SchemaModel.empty(), database));
     SnapshotStore.save(project.historySnapshot(BASELINE), database,
         dialect.id());
     return file;
@@ -663,7 +676,7 @@ final class GenerateCommand implements Command {
               && u.column().equals(c.name()))
           ? new SchemaModel.Column(c.name(), c.sqlType(), c.nullable(), c.length(), c.precision(),
               c.scale(), c.defaultValue(), false, c.identity(), c.sequenceName(), c.logicalType(),
-              c.comment())
+              c.comment(), c.generated())
           : c).toList();
       tables.add(new SchemaModel.Table(table.name(), columns, table.primaryKey(), indexes, keys,
           checks, table.comment()));

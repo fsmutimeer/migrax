@@ -155,7 +155,7 @@ public final class MicronautDataSchemaReader {
   private static SchemaModel.Column withDefault(SchemaModel.Column c, String value) {
     return new SchemaModel.Column(c.name(), c.sqlType(), c.nullable(), c.length(), c.precision(),
         c.scale(), value, c.unique(), c.identity(), c.sequenceName(), c.logicalType(),
-        c.comment());
+        c.comment(), c.generated());
   }
 
   /**

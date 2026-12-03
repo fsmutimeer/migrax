@@ -44,6 +44,17 @@ import java.util.Set;
  * @since 0.1.0
  */
 public final class DiffEngine {
+  /**
+   * Short names some databases and Hibernate 5's PostgreSQL dialects give the standard types:
+   * a column Hibernate types int4 is the logical integer, not an explicit SQL type. int2 stays
+   * explicit: smallint is narrower than the logical integer. These are PostgreSQL's names in a
+   * database-neutral class on purpose: they only even out how a type is spelled, so a dialect
+   * hook would add nothing (DHIS2: 199 int4 columns showed as changed).
+   */
+  private static final Map<String, String> TYPE_ALIASES = Map.of(
+      "int4", "integer", "int", "integer", "int8", "bigint", "bool", "boolean",
+      "float8", "double", "double precision", "double");
+
 
   /**
    * Computes the ordered schema migration operations between two models.
@@ -291,11 +302,13 @@ public final class DiffEngine {
 
   private static boolean isExplicitSqlType(SchemaModel.Column column) {
     return column.sqlType() != null && column.logicalType() != null
-        && !column.sqlType().equalsIgnoreCase(column.logicalType());
+        && !normalizeSqlType(column.sqlType()).equals(column.logicalType().toLowerCase(
+            java.util.Locale.ROOT));
   }
 
   private static String normalizeSqlType(String sqlType) {
-    return sqlType.trim().replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT);
+    String type = sqlType.trim().replaceAll("\\s+", " ").toLowerCase(java.util.Locale.ROOT);
+    return TYPE_ALIASES.getOrDefault(type, type);
   }
 
   private static SchemaModel.Index findIndex(SchemaModel.Table table, String name) {

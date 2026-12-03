@@ -23,11 +23,23 @@ All notable changes to Migrax are listed here. The format follows
 - `migrax.exclude-entities` leaves entity classes out, for an application that maps one table
   with several entities and uses one of them (one per database, for example). Migrax warns when
   several unrelated entities map the same table.
-- `--classpath @<file>` reads the classpath from a file.
+- `--classpath @<file>` reads the classpath from a file: one path per line, or one line joined
+  with the path separator.
 - On the first `generate`, when the entity tables are in the database only under another
   spelling (`catalog` and `CATALOG`), Migrax stops (MXE121) and names the naming to set: the
   guessed naming would have created a second set of tables. Found on an application that sets
-  up Hibernate itself inside Spring Boot.
+  up Hibernate itself inside Spring Boot. The same when the tables match but their columns are
+  there under another spelling (`last_updated` and `lastupdated`): the migration would have
+  dropped and re-added them.
+- Generated columns (`GENERATED ALWAYS AS (...) STORED` or `VIRTUAL`) are read from PostgreSQL,
+  YugabyteDB, MySQL and MariaDB and written back as generated columns. A baseline written by
+  `import` or the first `generate` also creates the schema's own functions they call. Before,
+  the expression became a `DEFAULT`, which no database accepts, so the baseline failed on a new
+  database.
+- Without a `hibernate.dialect` setting, the entities are read with the project's own Hibernate
+  dialect when its entity packages hold exactly one for the database (an application that sets
+  it in code). Its column types can differ from Hibernate's: `jsonb` where Hibernate writes
+  `json`.
 
 ### Security
 
@@ -41,6 +53,29 @@ All notable changes to Migrax are listed here. The format follows
 
 ### Fixed
 
+- Hibernate 5.5 and 5.6 built for `jakarta.persistence` (`hibernate-core-jakarta`) are read
+  through Hibernate's own mapping. Before, Migrax expected `javax.persistence` from any
+  Hibernate 5, fell back to scanning annotations and could not read the entities.
+- Columns Hibernate 5 types `int4`, `int8`, `bool` or `float8` on PostgreSQL no longer show as
+  changed in `plan`, `generate` and `drift` against a database that calls them `integer`,
+  `bigint`, `boolean` or `double precision`.
+- `import flyway` records Java migrations whose class name is longer than 59 characters, and so
+  does `migrate` for Migrax's own Java migrations: a checksum longer than the history's 64
+  characters is stored as its SHA-256. Before, the import failed ("value too long").
+- `import flyway` stops before recording anything when the Flyway files are in subfolders of
+  the migration folder, names them and says to move the files up; Migrax reads only the folder
+  itself. Before, it skipped every such file. When Java migrations made the tables, it still
+  writes the baseline (Migrax doesn't run Flyway's Java classes) and says so.
+- Two foreign keys of one table with the same name in the mapping: the second one gets a name
+  of its own (`fk_<table>_<columns>`), with a warning. Before, its `ADD CONSTRAINT` failed, and
+  `plan` dropped and re-added the key every time.
+- Without a build file or naming setting, the naming is Hibernate's own when Spring Boot is not
+  on the classpath given with `--classpath`. Before, Spring's was assumed.
+- The project's own logging no longer writes into the output of `--json` commands: it goes to
+  stderr.
+- A baseline keeps a column's `DEFAULT nextval(...)` when an entity takes ids from that
+  sequence through its id generator. Before, the default was left out, and inserts that rely on
+  it failed on a database built from the baseline.
 - `import liquibase` finds Liquibase's history table under another name (its
   `databaseChangeLogTableName` setting, such as `liquibasechangelog`) by its columns, or as
   `--table` names it, and leaves both of Liquibase's tables out of the baseline and of drift.

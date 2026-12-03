@@ -246,7 +246,7 @@ public final class DatabaseSchemaReader {
     List<SchemaModel.Column> columns = table.columns().stream()
         .map(c -> new SchemaModel.Column(rename.apply(c.name()), c.sqlType(), c.nullable(),
             c.length(), c.precision(), c.scale(), c.defaultValue(), c.unique(), c.identity(),
-            rename.apply(c.sequenceName()), c.logicalType(), c.comment()))
+            rename.apply(c.sequenceName()), c.logicalType(), c.comment(), c.generated()))
         .toList();
     SchemaModel.PrimaryKey key = table.primaryKey() == null ? null
         : new SchemaModel.PrimaryKey(all.apply(table.primaryKey().columns()),
@@ -318,7 +318,7 @@ public final class DatabaseSchemaReader {
         .map(c -> uniqueColumns.contains(c.name())
             ? new SchemaModel.Column(c.name(), c.sqlType(), c.nullable(), c.length(),
                 c.precision(), c.scale(), c.defaultValue(), true, c.identity(),
-                c.sequenceName(), c.logicalType(), c.comment())
+                c.sequenceName(), c.logicalType(), c.comment(), c.generated())
             : c)
         .toList();
     return new SchemaModel.Table(table.name(), columns, table.primaryKey(), remaining,
@@ -431,7 +431,8 @@ public final class DatabaseSchemaReader {
       List<SchemaModel.Column> columns = table.columns().stream()
           .map(c -> new SchemaModel.Column(c.name(), c.sqlType(), c.nullable(), c.length(),
               c.precision(), c.scale(), c.defaultValue(), c.unique(), c.identity(),
-              c.sequenceName(), c.logicalType(), details.comment(table.name(), c.name())))
+              c.sequenceName(), c.logicalType(), details.comment(table.name(), c.name()),
+              c.generated()))
           .toList();
       result.add(new SchemaModel.Table(table.name(), columns, table.primaryKey(),
           table.indexes(), table.foreignKeys(), details.checks(table.name()),
@@ -467,6 +468,8 @@ public final class DatabaseSchemaReader {
       boolean asIs, Set<String> keptIndexes) throws SQLException {
     List<SchemaModel.Column> columns = new ArrayList<>();
     List<String> declaredInteger = new ArrayList<>();
+    Map<String, SchemaModel.Generated> generatedColumns = null;
+    boolean generatedRead = false;
     Map<String, String> exactTypes = asIs
         ? schemaCatalog.exactColumnTypes(metadata.getConnection(), schema, table) : Map.of();
     try (ResultSet result = metadata.getColumns(catalog, schema, table, "%")) {
@@ -569,6 +572,30 @@ public final class DatabaseSchemaReader {
           sqlType = "text";
           length = null;
         }
+        // A generated column: its expression is no default (DHIS2's organisationunit.path,
+        // GENERATED ALWAYS AS (ou_path_join(patharray)) STORED, came out as a DEFAULT).
+        SchemaModel.Generated generated = null;
+        String name = result.getString("COLUMN_NAME");
+        if ("YES".equalsIgnoreCase(optionalString(result, "IS_GENERATEDCOLUMN"))
+            && !"YES".equalsIgnoreCase(autoIncrement)) {
+          if (!generatedRead) {
+            // Null when this database's catalog can't tell (MySQL's driver also flags a
+            // DEFAULT CURRENT_TIMESTAMP column, so a catalog that reads them decides).
+            generatedColumns = schemaCatalog.generatedColumns(metadata.getConnection(), schema,
+                table);
+            generatedRead = true;
+          }
+          generated = generatedColumns == null ? null : generatedColumns.get(name);
+          if (generated != null || generatedColumns == null) {
+            defaultValue = null;
+            rawDefault = null;
+          }
+          if (generatedColumns == null) {
+            Log.warnOnce("generated " + table + "." + name, "{}.{} is a generated column; "
+                + "Migrax reads it as a plain column on this database.",
+                Log.terminalText(table), Log.terminalText(name));
+          }
+        }
         columns.add(new SchemaModel.Column(
             result.getString("COLUMN_NAME"),
             sqlType,
@@ -580,7 +607,9 @@ public final class DatabaseSchemaReader {
             false,
             "YES".equalsIgnoreCase(autoIncrement),
             defaultSequence(rawDefault),
-            logicalType));
+            logicalType,
+            null,
+            generated));
       }
     }
 

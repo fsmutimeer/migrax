@@ -177,7 +177,7 @@ public final class DatabaseBaseline {
             : keepsComments ? c.comment() : wanted.comment();
         return new SchemaModel.Column(c.name(), c.sqlType(), c.nullable(), c.length(),
             c.precision(), c.scale(), c.defaultValue(), c.unique(), c.identity(),
-            c.sequenceName(), c.logicalType(), comment);
+            c.sequenceName(), c.logicalType(), comment, c.generated());
       }).toList();
       String comment = entity == null || entity.comment() == null ? null
           : keepsComments ? table.comment() : entity.comment();
@@ -194,7 +194,7 @@ public final class DatabaseBaseline {
    * sequence (such as a legacy {@code serial} column) keep the identity flag the database
    * reports.
    */
-  private static SchemaModel withSequenceDefaults(SchemaModel database, SchemaModel entities) {
+  static SchemaModel withSequenceDefaults(SchemaModel database, SchemaModel entities) {
     java.util.List<SchemaModel.Table> tables = new java.util.ArrayList<>();
     for (SchemaModel.Table table : database.tables()) {
       SchemaModel.Table entity = entityTable(entities, table.name());
@@ -205,9 +205,13 @@ public final class DatabaseBaseline {
             && (c.sequenceName().equalsIgnoreCase(wanted.sequenceName())
                 || entities.sequences().stream()
                     .anyMatch(s -> s.name().equalsIgnoreCase(c.sequenceName())));
+        // The database's sequence default stays where the entity names no sequence of its own
+        // (it takes ids from the sequence through its generator): native inserts rely on it
+        // (DHIS2's changelog tables, DEFAULT nextval('trackedentitychangelog_sequence')).
         return !ownSequence ? c : new SchemaModel.Column(c.name(), c.sqlType(), c.nullable(),
             c.length(), c.precision(), c.scale(), c.defaultValue(), c.unique(), false,
-            wanted.sequenceName(), c.logicalType(), c.comment());
+            wanted.sequenceName() != null ? wanted.sequenceName() : c.sequenceName(),
+            c.logicalType(), c.comment(), c.generated());
       }).toList();
       tables.add(new SchemaModel.Table(table.name(), columns, table.primaryKey(), table.indexes(),
           table.foreignKeys(), table.checks(), table.comment()));

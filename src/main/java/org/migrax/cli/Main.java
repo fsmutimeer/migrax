@@ -35,7 +35,20 @@ public final class Main {
     quietHibernateLogging(List.of(args).contains("--verbose") || List.of(args).contains("-v"));
     BufferedReader in = System.console() == null ? null
         : new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
-    System.exit(run(args, System.out, System.err, in));
+    System.exit(run(args, jsonStdout(args), System.err, in));
+  }
+
+  /**
+   * The stream Migrax writes its output to. With --json, stdout is the JSON document, and the
+   * project's own logging (DHIS2's log4j console appender, set up while its entities are read)
+   * would print into it through System.out: that goes to stderr from now on.
+   */
+  static PrintStream jsonStdout(String[] args) {
+    PrintStream out = System.out;
+    if (List.of(args).contains("--json")) {
+      System.setOut(System.err);
+    }
+    return out;
   }
 
   /** Runs one command without asking questions and returns its exit code. */

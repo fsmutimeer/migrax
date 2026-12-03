@@ -257,6 +257,12 @@ public abstract class AbstractDialect implements Dialect {
    * dropped later.
    */
   protected String column(SchemaModel.Column c) {
+    if (c.generated() != null) {
+      // Computed by the database: no default (DHIS2's organisationunit.path, read before
+      // 0.20.1 as DEFAULT ou_path_join(patharray), which no database accepts).
+      return generatedColumn(q(c.name()), renderType(c), c.generated())
+          + (c.nullable() ? "" : " NOT NULL");
+    }
     String type = c.identity() ? identityType(c) : renderType(c);
     // An identity column gets its values itself; the sequence a database reports behind it
     // (CockroachDB reports nextval(...) as its default) must not become a second default.
@@ -265,6 +271,17 @@ public abstract class AbstractDialect implements Dialect {
         : (!c.identity() && c.sequenceName() != null && sequenceDefault(c.sequenceName()) != null
             ? " DEFAULT " + sequenceDefault(c.sequenceName()) : "");
     return q(c.name()) + " " + type + d + (c.nullable() ? "" : " NOT NULL");
+  }
+
+  /**
+   * A generated column: PostgreSQL, MySQL, MariaDB and SQLite spelling. Databases with another
+   * form override it.
+   *
+   * @since 0.20.1
+   */
+  protected String generatedColumn(String name, String type, SchemaModel.Generated generated) {
+    return name + " " + type + " GENERATED ALWAYS AS (" + generated.expression() + ")"
+        + (generated.stored() ? " STORED" : " VIRTUAL");
   }
 
   @Override

@@ -36,6 +36,12 @@ public final class H2Dialect extends AbstractDialect {
     return "h2";
   }
 
+  /** H2 computes generated columns itself: no STORED or VIRTUAL keyword. */
+  @Override
+  protected String generatedColumn(String name, String type, SchemaModel.Generated generated) {
+    return name + " " + type + " GENERATED ALWAYS AS (" + generated.expression() + ")";
+  }
+
   /** H2 commits each schema change at once: a rollback doesn't undo a CREATE TABLE. */
   @Override
   public boolean transactionalDdl() {

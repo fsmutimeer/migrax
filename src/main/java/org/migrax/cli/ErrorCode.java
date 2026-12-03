@@ -30,7 +30,7 @@ enum ErrorCode {
   CONTROL_CHARACTER_IN_NAME("MXE118", "A name has a line break or control character"),
   SNAPSHOT_AHEAD("MXE119", "The snapshot includes a deleted migration"),
   UNSAFE_SQL_PART("MXE120", "A part of an index or foreign key can't go into SQL safely"),
-  NAMING_MISMATCH("MXE121", "The entities' table names don't match the database");
+  NAMING_MISMATCH("MXE121", "The entities' names don't match the database");
 
   final String code;
   final String title;

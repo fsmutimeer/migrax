@@ -67,6 +67,12 @@ public final class OracleDialect extends AbstractDialect {
     return "oracle";
   }
 
+  /** Oracle's generated columns are virtual: computed on read, never stored. */
+  @Override
+  protected String generatedColumn(String name, String type, SchemaModel.Generated generated) {
+    return name + " " + type + " GENERATED ALWAYS AS (" + generated.expression() + ") VIRTUAL";
+  }
+
   /** Oracle has ON DELETE only: a changed referenced key is always refused. */
   @Override
   protected String foreignKeyActions(SchemaModel.ForeignKey key) {

@@ -71,6 +71,18 @@ class HibernateValidationTest {
     }
   }
 
+  // DHIS2 runs hibernate-core-jakarta 5.6: version 5, but jakarta.persistence. The Hibernate on
+  // this test classpath stands in for it, as its provider implements the jakarta interface.
+  @Test
+  void asksTheHibernateOnTheClassPathWhichPersistenceApiItMaps() {
+    ClassLoader loader = getClass().getClassLoader();
+    assertEquals("jakarta.persistence", ModelExtractor.persistencePackage(loader, "5.6.15.Final"));
+    assertEquals("javax.persistence", ModelExtractor.persistencePackage(null, "5.6.15.Final"));
+    assertEquals("javax.persistence", ModelExtractor.persistencePackage(
+        new ClassLoader(null) { }, "5.6.15.Final"));
+    assertEquals("jakarta.persistence", ModelExtractor.persistencePackage(null, "6.6.13.Final"));
+  }
+
   @Test
   void springBootNamingValidatesAndPersists() throws Exception {
     String url = "jdbc:h2:mem:hibernate_spring;DB_CLOSE_DELAY=-1";

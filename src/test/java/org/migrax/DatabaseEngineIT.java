@@ -1,5 +1,6 @@
 package org.migrax;
 
+import org.migrax.model.SchemaModel;
 import org.migrax.runner.Migration;
 import org.migrax.runner.MigrationRunner;
 import org.migrax.runner.DatabaseMigrationLock;
@@ -17,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.List;
@@ -24,6 +26,8 @@ import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -75,6 +79,7 @@ class DatabaseEngineIT {
       new Check("partitioned tables", DatabaseEngineIT::exercisePartitionedTables),
       new Check("quote in an index column", DatabaseEngineIT::exerciseQuoteInIndexColumn),
       new Check("MySQL declared types", DatabaseEngineIT::exerciseMySqlDeclaredTypes),
+      new Check("generated columns", DatabaseEngineIT::exerciseGeneratedColumns),
       new Check("schema file", DatabaseEngineIT::exerciseSchemaFile),
       new Check("PostgreSQL table lock timeout", DatabaseEngineIT::exerciseTableLockTimeout));
 
@@ -1318,6 +1323,85 @@ class DatabaseEngineIT {
       } finally {
         try (Statement statement = connection.createStatement()) {
           statement.execute("DROP TABLE declared_types");
+        }
+      }
+    }
+  }
+
+  /**
+   * Generated columns are read as such, not as defaults (DHIS2's organisationunit.path), and the
+   * table they are written back to has them again; on PostgreSQL the schema's own function the
+   * expression calls is part of what a baseline writes.
+   */
+  private static void exerciseGeneratedColumns(Database database) throws Exception {
+    try (Connection connection = database.connect()) {
+      org.migrax.dialect.Dialect dialect =
+          org.migrax.dialect.Dialects.forConnection(connection).orElseThrow();
+      String id = dialect.id();
+      boolean postgres = List.of("postgresql", "yugabytedb").contains(id);
+      if (!postgres && !List.of("mysql", "mariadb").contains(id)) {
+        return;
+      }
+      // Generated columns came with PostgreSQL 12; YugabyteDB 2024.2 is based on 11.
+      if (postgres && connection.getMetaData().getDatabaseMajorVersion() < 12) {
+        return;
+      }
+      try (Statement statement = connection.createStatement()) {
+        if (postgres) {
+          statement.execute("CREATE FUNCTION gen_join(parts varchar[]) RETURNS varchar "
+              + "LANGUAGE sql IMMUTABLE AS $$ SELECT '/' || array_to_string(parts, '/') $$");
+          statement.execute("CREATE TABLE gen_source (id INT PRIMARY KEY, "
+              + "first_name VARCHAR(20), last_name VARCHAR(20), parts VARCHAR(11)[], "
+              + "full_name VARCHAR(41) GENERATED ALWAYS AS (first_name || ' ' || last_name) "
+              + "STORED, path VARCHAR(255) GENERATED ALWAYS AS (gen_join(parts)) STORED)");
+        } else {
+          statement.execute("CREATE TABLE gen_source (id INT PRIMARY KEY, "
+              + "first_name VARCHAR(20), last_name VARCHAR(20), "
+              + "full_name VARCHAR(41) GENERATED ALWAYS AS (CONCAT(first_name, ' ', last_name)) "
+              + "STORED, initials VARCHAR(2) GENERATED ALWAYS AS "
+              + "(CONCAT(LEFT(first_name, 1), LEFT(last_name, 1))) VIRTUAL)");
+        }
+      }
+      try {
+        SchemaModel read = org.migrax.plugin.DatabaseSchemaReader.readAsIs(connection, null);
+        SchemaModel.Table table = read.table("gen_source");
+        SchemaModel.Column fullName = table.column("full_name");
+        assertNotNull(fullName.generated(), id + ": " + fullName);
+        assertTrue(fullName.generated().stored(), id + ": " + fullName);
+        assertNull(fullName.defaultValue(), id + ": " + fullName);
+        if (postgres) {
+          assertTrue(table.column("path").generated().expression().contains("gen_join"),
+              id + ": " + table.column("path"));
+          List<String> functions = dialect.schemaCatalog().functionDefinitions(connection, null,
+              read);
+          assertEquals(1, functions.size(), id + ": " + functions);
+          assertTrue(functions.get(0).contains("gen_join"), id + ": " + functions);
+        } else {
+          assertFalse(table.column("initials").generated().stored(),
+              id + ": " + table.column("initials"));
+        }
+        // Written back under another name, the copy computes its columns the same way.
+        SchemaModel.Table copy = new SchemaModel.Table("gen_copy", table.columns(),
+            new SchemaModel.PrimaryKey(table.primaryKey().columns()), List.of(), List.of());
+        try (Statement statement = connection.createStatement()) {
+          statement.execute(dialect.render(new org.migrax.ops.CreateTable(copy)));
+          statement.execute("INSERT INTO gen_copy (id, first_name, last_name) "
+              + "VALUES (1, 'Ada', 'Lovelace')");
+          try (ResultSet result = statement.executeQuery(
+              "SELECT full_name FROM gen_copy WHERE id = 1")) {
+            assertTrue(result.next());
+            assertEquals("Ada Lovelace", result.getString(1), id);
+          }
+        }
+        assertNotNull(org.migrax.plugin.DatabaseSchemaReader.readAsIs(connection, null)
+            .table("gen_copy").column("full_name").generated(), id);
+      } finally {
+        try (Statement statement = connection.createStatement()) {
+          statement.execute("DROP TABLE IF EXISTS gen_copy");
+          statement.execute("DROP TABLE gen_source");
+          if (postgres) {
+            statement.execute("DROP FUNCTION gen_join(varchar[])");
+          }
         }
       }
     }

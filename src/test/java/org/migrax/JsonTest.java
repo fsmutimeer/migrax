@@ -8,6 +8,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JsonTest {
   @Test
@@ -21,6 +22,23 @@ class JsonTest {
     assertEquals(known, Json.knownDifferences(json));
     assertEquals(model, Json.parse(json));
     assertEquals(List.of(), Json.knownDifferences(Json.write(model, "postgresql")));
+  }
+
+  // DHIS2's organisationunit.path: GENERATED ALWAYS AS (ou_path_join(patharray)) STORED.
+  @Test
+  void generatedColumnsRoundTrip() {
+    var path = new SchemaModel.Column("path", "varchar", false, null, null, null, null, false,
+        false, null, "varchar", null, new SchemaModel.Generated("ou_path_join(patharray)", true));
+    var plain = new SchemaModel.Column("name", "varchar", true, null, null, null, null, false);
+    var schema = new SchemaModel(List.of(new SchemaModel.Table("organisationunit",
+        List.of(path, plain), null, List.of(), List.of())));
+
+    String json = Json.write(schema);
+    assertEquals(1, json.split("\"generated\"", -1).length - 1, json);
+    SchemaModel restored = Json.parse(json);
+    assertEquals(path, restored.table("organisationunit").column("path"));
+    assertEquals(null, restored.table("organisationunit").column("name").generated());
+
   }
 
   @Test

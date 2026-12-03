@@ -529,6 +529,47 @@ public class PostgresDialect extends AbstractDialect {
       return String.join(" ", parts);
     }
 
+    /** The schema's own functions by {@code pg_get_functiondef}, those of extensions left out. */
+    @Override
+    public List<String> functionDefinitions(Connection connection, String schema,
+                                            SchemaModel model) {
+      java.util.Set<String> names = calledNames(model);
+      if (names.isEmpty()) {
+        return List.of();
+      }
+      String namespace = schema == null ? "current_schema()" : "?";
+      List<String> definitions = new java.util.ArrayList<>();
+      for (String name : names) {
+        for (String[] row : query(connection, "SELECT pg_get_functiondef(p.oid) FROM pg_proc p "
+            + "JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.proname = ? "
+            + "AND p.prokind = 'f' AND n.nspname = " + namespace + " AND NOT EXISTS (SELECT 1 "
+            + "FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') ORDER BY p.oid",
+            name, schema)) {
+          definitions.add(row[0].strip());
+        }
+      }
+      return definitions;
+    }
+
+    /** {@code attgenerated} names the generated columns: 's' stored, 'v' virtual (18+). */
+    @Override
+    public Map<String, SchemaModel.Generated> generatedColumns(Connection connection,
+                                                               String schema, String table) {
+      String namespace = schema == null ? "current_schema()" : "?";
+      Map<String, SchemaModel.Generated> generated = new LinkedHashMap<>();
+      // attgenerated: 's' stored, 'v' virtual (PostgreSQL 18).
+      for (String[] row : query(connection, "SELECT a.attname, a.attgenerated, "
+          + "pg_get_expr(d.adbin, d.adrelid) FROM pg_attribute a "
+          + "JOIN pg_class c ON c.oid = a.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace "
+          + "JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum "
+          + "WHERE c.relname = ? AND n.nspname = " + namespace
+          + " AND a.attnum > 0 AND NOT a.attisdropped AND a.attgenerated IN ('s', 'v')",
+          table, schema)) {
+        generated.put(row[0], new SchemaModel.Generated(row[2], "s".equals(row[1])));
+      }
+      return generated;
+    }
+
     /**
      * {@code format_type} of the columns whose type the general types would change: arrays,
      * {@code character(n)}, {@code json} (written back as {@code jsonb} otherwise), intervals,

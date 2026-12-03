@@ -356,7 +356,7 @@ final class DoctorCommand implements Command {
             + "://" : "it starts with a URL scheme";
   }
 
-  private static boolean loadable(ClassLoader loader, String name) {
+  static boolean loadable(ClassLoader loader, String name) {
     try {
       Class.forName(name, false, loader);
       return true;
