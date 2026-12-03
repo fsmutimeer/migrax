@@ -84,6 +84,8 @@ public final class Json {
             .append(",\"logicalType\":").append(q(c.logicalType()))
             // Only when set, so snapshots without comments stay as they were.
             .append(c.comment() == null ? "" : ",\"comment\":" + q(c.comment()))
+            .append(c.generated() == null ? "" : ",\"generated\":" + q(c.generated().expression())
+                + ",\"generatedStored\":" + c.generated().stored())
             .append("}").append(j + 1 < t.columns().size() ? "," : "").append(NL);
       }
       b.append("      ],").append(NL);
@@ -291,7 +293,9 @@ public final class Json {
             bool(c, "identity"),
             nullableStr(c, "sequenceName"),
             strOr(c, "logicalType", str(c, "sqlType")),
-            nullableStr(c, "comment")));
+            nullableStr(c, "comment"),
+            nullableStr(c, "generated") == null ? null : new SchemaModel.Generated(
+                nullableStr(c, "generated"), bool(c, "generatedStored"))));
       }
       SchemaModel.PrimaryKey pk = null;
       if (t.get("primaryKey") instanceof Map<?, ?> pkm) {

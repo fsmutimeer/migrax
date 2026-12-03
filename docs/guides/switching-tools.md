@@ -14,6 +14,9 @@ migration tool built is adopted the same way, with `migrax import database`.
 Flyway's files already live where Migrax looks for migrations
 (`src/main/resources/db/migration`), and their names work unchanged: `V1__init.sql`,
 `V2__add_email.sql` and repeatable `R__views.sql` files are ordered by their version.
+Migrax reads the folder itself, not its subfolders: if your Flyway files are in subfolders
+(`db/migration/1.0/`, `db/migration/2.0/`), move them into `db/migration` first. Their versions
+keep them apart, and the import stops and names the subfolders if you forget.
 
 ```console
 $ migrax import flyway
@@ -45,14 +48,15 @@ What it does:
   `-- migrax:replaces V1__init.sql,V2__users.sql`.
 - When the Flyway files don't create the database's tables, because Hibernate's `ddl-auto`
   made them and Flyway only changes them (`baseline-on-migrate` with files that alter tables),
-  the import writes the current schema as a baseline migration named after the newest Flyway
+  or because Java migrations made them (Migrax doesn't run Flyway's Java classes), the import
+  writes the current schema as a baseline migration named after the newest Flyway
   version, such as `B190__migrax_baseline.sql`, and records it as applied. A new database runs
   that file instead of the Flyway files, so it gets the tables (and the sequences the entities
-  use) as the database has them, including what the files changed in them. Rows and other
-  objects the files add (views, functions, triggers, other sequences) are not in it: the
-  import names those files, so you can put what a new database needs in a migration of its
-  own. Turn `ddl-auto` off (`none` or
-  `validate`) once Migrax migrates.
+  use) as the database has them, including what the files changed in them, generated columns
+  included, with the functions of your schema that they and the column defaults call. Rows and
+  other objects the files add (views, other functions, triggers, other sequences) are not in
+  it: the import names those files, so you can put what a new database needs in a migration of
+  its own. Turn `ddl-auto` off (`none` or `validate`) once Migrax migrates.
 - Failed Flyway migrations are not recorded; `migrax migrate` runs them like new files.
 - A file Flyway applied that is no longer in the folder is skipped, with a note.
 

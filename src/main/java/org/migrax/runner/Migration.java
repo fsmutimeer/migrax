@@ -29,7 +29,8 @@ import java.util.Set;
  * @param version name recorded in the history, e.g. {@code 0002_add_email.sql}
  * @param kind what kind of migration this is
  * @param sql the SQL text, or null for Java migrations
- * @param checksum SHA-256 of the SQL text, or the Java migration's checksum
+ * @param checksum SHA-256 of the SQL text, or the Java migration's checksum (its SHA-256 when
+ *     longer than the history's 64 characters)
  * @param java the Java migration, or null for SQL
  * @since 0.1.0
  */
@@ -43,9 +44,18 @@ public record Migration(String version, Kind kind, String sql, String checksum,
   public static final Set<String> CALLBACKS = Set.of(
       "beforeMigrate.sql", "afterMigrate.sql", "beforeEachMigrate.sql", "afterEachMigrate.sql");
 
+  /** Size of the history tables' checksum column. */
+  static final int CHECKSUM_LENGTH = 64;
+
   public Migration {
     Objects.requireNonNull(version, "version");
     Objects.requireNonNull(kind, "kind");
+    // A Java migration's checksum names its class ("java:" + class name), which a deep package
+    // makes longer than the history column (DHIS2's imported Java migrations). Its SHA-256 fits
+    // and stays the same for the same class; shorter checksums are kept as they are.
+    if (checksum != null && checksum.length() > CHECKSUM_LENGTH) {
+      checksum = sha256(checksum);
+    }
   }
 
   /** A SQL migration from its file name and content. */

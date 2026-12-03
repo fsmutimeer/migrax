@@ -122,6 +122,67 @@ public class SchemaCatalog {
   }
 
   /**
+   * The definitions of the schema's own functions that the model's generated columns, defaults
+   * and checks call, so a baseline can create them before its tables (DHIS2's
+   * organisationunit.path is computed by its own ou_path_join). Functions an extension owns are
+   * left out. The default finds none.
+   *
+   * @param connection the connection
+   * @param schema the schema read, or null for the connection's default
+   * @param model the schema read from the database
+   * @return complete CREATE statements without the closing semicolon, in the order to run them
+   * @since 0.20.1
+   */
+  public List<String> functionDefinitions(Connection connection, String schema,
+                                          SchemaModel model) {
+    return List.of();
+  }
+
+  /** The names called in the model's generated columns, defaults and checks: {@code f(}. */
+  protected static java.util.Set<String> calledNames(SchemaModel model) {
+    java.util.Set<String> names = new java.util.TreeSet<>();
+    java.util.regex.Pattern call =
+        java.util.regex.Pattern.compile("([A-Za-z_][A-Za-z0-9_$]*)\\s*\\(");
+    for (SchemaModel.Table table : model.tables()) {
+      List<String> expressions = new ArrayList<>();
+      for (SchemaModel.Column column : table.columns()) {
+        if (column.generated() != null) {
+          expressions.add(column.generated().expression());
+        }
+        if (column.defaultValue() != null) {
+          expressions.add(column.defaultValue());
+        }
+      }
+      table.checks().forEach(check -> expressions.add(check.expression()));
+      for (String expression : expressions) {
+        java.util.regex.Matcher matcher = call.matcher(expression);
+        while (matcher.find()) {
+          names.add(matcher.group(1));
+        }
+      }
+    }
+    return names;
+  }
+
+  /**
+   * The generated columns of a table: each one's expression and whether it is stored. Read only
+   * for tables where the driver reports a generated column. Where a catalog reads them, its
+   * answer decides: MySQL's driver also reports a column whose default is an expression
+   * ({@code DEFAULT CURRENT_TIMESTAMP}) as generated. The default can't tell: such a column is
+   * then read as a plain one without its expression.
+   *
+   * @param connection the connection
+   * @param schema the schema read, or null for the connection's default
+   * @param table the table, as the database spells it
+   * @return the generated columns by name, or null when this database's can't be read
+   * @since 0.20.1
+   */
+  public Map<String, SchemaModel.Generated> generatedColumns(Connection connection,
+                                                             String schema, String table) {
+    return null;
+  }
+
+  /**
    * The exact type of a {@code timestamp} or {@code datetime} column, read for comparing it with
    * another database read the same way, or null to keep the general type (the default).
    *

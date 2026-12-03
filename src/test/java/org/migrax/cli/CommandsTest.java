@@ -1022,6 +1022,51 @@ class CommandsTest {
     assertTrue(json.out().contains("extra_column"), json.out());
   }
 
+  // DHIS2: a Java migration made most tables. Migrax can't run it on a new database, so the
+  // import writes the baseline and says why the files don't create the tables.
+  @Test
+  void importFlywayWritesTheBaselineWhenJavaMigrationsMadeTheTables() throws Exception {
+    setUp();
+    Files.createDirectories(migrations());
+    Files.writeString(migrations().resolve("V1__init.sql"), "CREATE TABLE legacy (id INT);\n");
+    execute("CREATE TABLE legacy (id INT)");
+    execute("CREATE TABLE made_in_java (id INT)");
+    execute("CREATE TABLE \"flyway_schema_history\" (\"installed_rank\" INT, \"version\" "
+        + "VARCHAR(50), \"type\" VARCHAR(20), \"script\" VARCHAR(1000), \"success\" BOOLEAN)");
+    execute("INSERT INTO \"flyway_schema_history\" VALUES (1, '1', 'SQL', 'V1__init.sql', TRUE)");
+    execute("INSERT INTO \"flyway_schema_history\" VALUES (2, '2', 'JDBC', "
+        + "'org.example.db.migration.deep.package.name.V2__Populate_the_schema_if_empty', TRUE)");
+
+    Result imported = cli("import", "flyway");
+    assertEquals(0, imported.code(), imported.all());
+    assertTrue(imported.out().contains("Recorded 3 migration(s)"), imported.out());
+    assertTrue(imported.out().contains("Java migrations (1 in the history) or Hibernate's "
+        + "ddl-auto made them"), imported.out());
+    assertTrue(Files.exists(migrations().resolve("B2__migrax_baseline.sql")), imported.out());
+  }
+
+  // DHIS2 keeps its Flyway files in 2.31/, 2.32/ ...; Migrax reads the folder itself only.
+  @Test
+  void importFlywayStopsWhenTheFilesAreInSubfolders() throws Exception {
+    setUp();
+    Files.createDirectories(migrations().resolve("2.31"));
+    Files.writeString(migrations().resolve("2.31/V2_31_1__init.sql"),
+        "CREATE TABLE legacy (id INT);\n");
+    execute("CREATE TABLE legacy (id INT)");
+    execute("CREATE TABLE \"flyway_schema_history\" (\"installed_rank\" INT, \"version\" "
+        + "VARCHAR(50), \"type\" VARCHAR(20), \"script\" VARCHAR(1000), \"success\" BOOLEAN)");
+    execute("INSERT INTO \"flyway_schema_history\" VALUES (1, '2.31.1', 'SQL', "
+        + "'2.31/V2_31_1__init.sql', TRUE)");
+
+    Result imported = cli("import", "flyway");
+    assertEquals(1, imported.code(), imported.all());
+    assertTrue(imported.err().contains("1 of the Flyway files are in subfolders of")
+        && imported.err().contains("(2.31)") && imported.err().contains("Nothing was recorded"),
+        imported.err());
+    assertEquals("0", query("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
+        + "WHERE LOWER(TABLE_NAME) = 'migrax_history'"));
+  }
+
   @Test
   void importsFlywayHistory() throws Exception {
     setUp();

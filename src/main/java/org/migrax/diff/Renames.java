@@ -289,7 +289,7 @@ public final class Renames {
             .map(c -> own && c.name().equals(rename.from())
                 ? new SchemaModel.Column(rename.to(), c.sqlType(), c.nullable(), c.length(),
                     c.precision(), c.scale(), c.defaultValue(), c.unique(), c.identity(),
-                    c.sequenceName(), c.logicalType(), c.comment())
+                    c.sequenceName(), c.logicalType(), c.comment(), c.generated())
                 : c)
             .toList();
         SchemaModel.PrimaryKey key = table.primaryKey() == null || !own ? table.primaryKey()

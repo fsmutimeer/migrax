@@ -276,7 +276,7 @@ final class KeepData {
   private static SchemaModel.Column nullable(SchemaModel.Column c, boolean nullable) {
     return new SchemaModel.Column(c.name(), c.sqlType(), nullable, c.length(), c.precision(),
         c.scale(), c.defaultValue(), c.unique(), c.identity(), c.sequenceName(),
-        c.logicalType(), c.comment());
+        c.logicalType(), c.comment(), c.generated());
   }
 
   /**

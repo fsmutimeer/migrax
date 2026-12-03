@@ -45,6 +45,38 @@ class NamingCheckTest {
         tables("catalog", "CATALOG_ENTRY", "PRODUCT"), NamingStrategy.SPRING));
   }
 
+  private static SchemaModel table(String name, String... columns) {
+    return new SchemaModel(List.of(new SchemaModel.Table(name, java.util.Arrays.stream(columns)
+        .map(column -> new SchemaModel.Column(column, "varchar", true, null, null, null, null,
+            false)).toList(), null, List.of(), List.of())));
+  }
+
+  @Test
+  void stopsWhenTheColumnsAreThereUnderAnotherSpelling() {
+    // DHIS2: hbm.xml names every table, so the tables match; Spring's names miss the columns.
+    String[] spring = {"id", "last_updated", "created_by", "short_name", "value_type",
+        "sort_order", "form_name", "public_access", "domain_type", "aggregation_type",
+        "zero_is_significant", "field_mask"};
+    String[] database = {"id", "lastupdated", "createdby", "shortname", "valuetype",
+        "sortorder", "formname", "publicaccess", "domaintype", "aggregationtype",
+        "zeroissignificant", "fieldmask"};
+    UsageException error = assertThrows(UsageException.class, () -> NamingCheck.check(
+        table("dataelement", spring), table("dataelement", database), NamingStrategy.SPRING));
+    assertEquals(ErrorCode.NAMING_MISMATCH, error.code);
+    assertTrue(error.getMessage().contains("entities: dataelement.last_updated, database: "
+        + "dataelement.lastupdated"), error.getMessage());
+    assertTrue(error.hint.contains("migrax.naming=jpa"), error.hint);
+  }
+
+  @Test
+  void aFewNewColumnsAreNoNamingProblem() {
+    assertDoesNotThrow(() -> NamingCheck.check(table("t", "id", "name", "new_one", "new_two"),
+        table("t", "id", "name"), NamingStrategy.SPRING));
+    // Fewer than 10 columns under another spelling: renames, not a naming.
+    assertDoesNotThrow(() -> NamingCheck.check(table("t", "id", "last_updated"),
+        table("t", "id", "lastupdated"), NamingStrategy.SPRING));
+  }
+
   @Test
   void aDatabaseWithOtherTablesIsLeftAlone() {
     assertDoesNotThrow(() -> NamingCheck.check(tables("catalog", "product", "customer"),

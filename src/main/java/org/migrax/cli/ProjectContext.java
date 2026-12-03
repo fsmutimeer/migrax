@@ -113,7 +113,11 @@ final class ProjectContext {
     // project's classpath is longer than a Windows command line may be (Apereo CAS).
     Path file = Path.of(value.substring(1));
     try {
-      String text = Files.readString(file).trim();
+      // One line joined with the path separator, or one path per line (a listing such as
+      // 'ls lib/*.jar > cp.txt', as tried on DHIS2).
+      String text = Files.readAllLines(file).stream().map(String::strip)
+          .filter(line -> !line.isEmpty())
+          .collect(java.util.stream.Collectors.joining(java.io.File.pathSeparator));
       if (text.isEmpty()) {
         // Falling back to Maven or Gradle would start a build inside the one that called us.
         throw new UsageException("The classpath file " + file + " is empty.",

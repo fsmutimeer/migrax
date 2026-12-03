@@ -38,6 +38,12 @@ public final class HsqldbDialect extends AbstractDialect {
     return "hsqldb";
   }
 
+  /** HSQLDB stores generated columns: no STORED or VIRTUAL keyword. */
+  @Override
+  protected String generatedColumn(String name, String type, SchemaModel.Generated generated) {
+    return name + " " + type + " GENERATED ALWAYS AS (" + generated.expression() + ")";
+  }
+
   @Override
   public List<String> hibernateDialects(int hibernateMajor) {
     return List.of("org.hibernate.dialect.HSQLDialect");

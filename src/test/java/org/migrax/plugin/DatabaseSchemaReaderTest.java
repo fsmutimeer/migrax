@@ -21,6 +21,24 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class DatabaseSchemaReaderTest {
+  // H2's catalog can't say how a generated column is computed: the column is read as a plain
+  // one, never with its expression as a default (no database would accept it there).
+  @Test
+  void aGeneratedColumnTheCatalogCantReadHasNoDefault() throws Exception {
+    try (var connection = DriverManager.getConnection("jdbc:h2:mem:generated_columns")) {
+      try (var statement = connection.createStatement()) {
+        statement.execute("CREATE TABLE person (id INT PRIMARY KEY, first_name VARCHAR(20), "
+            + "last_name VARCHAR(20), full_name VARCHAR(41) GENERATED ALWAYS AS "
+            + "(first_name || ' ' || last_name), status VARCHAR(10) DEFAULT 'new')");
+      }
+      SchemaModel.Table table = DatabaseSchemaReader.readAsIs(connection, null).table("person");
+      SchemaModel.Column fullName = table.column("full_name");
+      assertNull(fullName.defaultValue(), fullName.toString());
+      assertNull(fullName.generated(), fullName.toString());
+      assertEquals("'new'", table.column("status").defaultValue());
+    }
+  }
+
   @org.junit.jupiter.api.Test
   void aSchemaNameIsNotAPattern() throws Exception {
     try (var connection = DriverManager.getConnection("jdbc:h2:mem:schema_pattern");

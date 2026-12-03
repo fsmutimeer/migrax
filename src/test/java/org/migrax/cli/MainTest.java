@@ -18,6 +18,20 @@ class MainTest {
   @TempDir
   Path project;
 
+  // DHIS2's log4j console appender printed into plan --json's output.
+  @Test
+  void withJsonOtherOutputToSystemOutGoesToStderr() {
+    PrintStream original = System.out;
+    try {
+      assertEquals(original, Main.jsonStdout(new String[] {"plan"}));
+      assertEquals(original, System.out);
+      assertEquals(original, Main.jsonStdout(new String[] {"plan", "--json"}));
+      assertEquals(System.err, System.out);
+    } finally {
+      System.setOut(original);
+    }
+  }
+
   /** Captured result of one CLI invocation. */
   private record Result(int code, String out, String err) {}
 

@@ -51,6 +51,27 @@ class MigrationRunnerTest {
     }
   }
 
+  // DHIS2's imported Java migrations: "java:" + a class name in a deep package is longer than
+  // the history's 64-character checksum column, so recording them failed.
+  @Test
+  void recordsAJavaMigrationWhoseChecksumIsLongerThanTheHistoryColumn() throws Exception {
+    String className = "org.hisp.dhis.db.migration.v31."
+        + "V2_31_3__Program_notification_template_to_templateid";
+    var migration = new org.migrax.runner.Migration("V2_31_3__Program_notification",
+        org.migrax.runner.Migration.Kind.VERSIONED, null, "java:" + className, null);
+    var shortOne = new org.migrax.runner.Migration("V1__Short",
+        org.migrax.runner.Migration.Kind.VERSIONED, null, "java:db.V1__Short", null);
+    assertEquals(64, migration.checksum().length());
+    assertEquals("java:db.V1__Short", shortOne.checksum());
+    try (var connection = DriverManager.getConnection("jdbc:h2:mem:long-checksum")) {
+      var runner = new MigrationRunner();
+      assertEquals(2, runner.markApplied(connection, List.of(shortOne, migration)));
+      var applied = runner.applied(connection);
+      assertEquals(List.of("java:db.V1__Short", migration.checksum()),
+          applied.stream().map(MigrationRunner.AppliedMigration::checksum).toList());
+    }
+  }
+
   @Test
   void migrationLockIsExclusiveWithinTheH2ProcessAndReleasedAfterClose() throws Exception {
     try (var first = DriverManager.getConnection("jdbc:h2:mem:migration-lock;DB_CLOSE_DELAY=-1");

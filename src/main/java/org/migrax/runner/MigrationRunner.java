@@ -1408,14 +1408,14 @@ public final class MigrationRunner {
 
   private static String historyTableDdl(Connection connection) throws SQLException {
     return "CREATE TABLE " + history(connection) + " (version VARCHAR(255) PRIMARY KEY, "
-        + "checksum VARCHAR(64) NOT NULL, "
+        + "checksum VARCHAR(" + Migration.CHECKSUM_LENGTH + ") NOT NULL, "
         + "applied_at " + timestampType(connection) + " NOT NULL)";
   }
 
   private static String failureTableDdl(Connection connection) throws SQLException {
     return "CREATE TABLE " + failures(connection) + " (version VARCHAR(255) PRIMARY KEY, "
-        + "checksum VARCHAR(64) NOT NULL, failure_state VARCHAR(16) NOT NULL, "
-        + "attempt_count INTEGER NOT NULL, failure_message VARCHAR(2000), "
+        + "checksum VARCHAR(" + Migration.CHECKSUM_LENGTH + ") NOT NULL, "
+        + "failure_state VARCHAR(16) NOT NULL, attempt_count INTEGER NOT NULL, failure_message VARCHAR(2000), "
         + "updated_at " + timestampType(connection) + " NOT NULL)";
   }
 

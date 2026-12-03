@@ -449,7 +449,7 @@ public final class JpaExtractor {
     cols.replaceAll(c -> baseColumns.contains(c.name()) || c.nullable() ? c
         : new SchemaModel.Column(c.name(), c.sqlType(), true, c.length(), c.precision(),
             c.scale(), c.defaultValue(), c.unique(), c.identity(), c.sequenceName(),
-            c.logicalType(), c.comment()));
+            c.logicalType(), c.comment(), c.generated()));
     ctx.built().put(root, new SchemaModel.Table(
         base.name(), sorted(cols), base.primaryKey(), dedupeIndexes(idx), dedupeFks(fks)));
   }

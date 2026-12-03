@@ -379,8 +379,22 @@ final class Project implements AutoCloseable {
 
   NamingStrategy naming() throws Exception {
     String recorded = SnapshotStore.naming(snapshot());
-    return ProjectDatabaseConfig.namingStrategy(resources(), root, args.option("--naming"),
-        recorded, recorded == null && Files.exists(snapshot()));
+    NamingStrategy naming = ProjectDatabaseConfig.namingStrategy(resources(), root,
+        args.option("--naming"), recorded, recorded == null && Files.exists(snapshot()));
+    return recorded == null && !Files.exists(snapshot()) && plainHibernate(naming)
+        ? NamingStrategy.JPA : naming;
+  }
+
+  /**
+   * Whether Spring's names are only the guess for a framework Migrax can't tell (no build file,
+   * --classpath) and Spring Boot is not on that classpath: Hibernate then keeps its own names
+   * (DHIS2: plain Spring and its own entity manager).
+   */
+  private boolean plainHibernate(NamingStrategy guessed) throws Exception {
+    return guessed.equals(NamingStrategy.SPRING) && !namingConfigured()
+        && ProjectContext.explicitClasspath(args.raw) != null
+        && framework() == ProjectDatabaseConfig.Framework.UNKNOWN
+        && !DoctorCommand.loadable(loader(false), "org.springframework.boot.SpringApplication");
   }
 
   /** Whether the naming is set (option, setting, Hibernate config) rather than guessed. */
@@ -390,7 +404,9 @@ final class Project implements AutoCloseable {
 
   /** What the framework would use for a new project; differs from naming() after upgrades. */
   NamingStrategy frameworkNaming() throws Exception {
-    return ProjectDatabaseConfig.namingStrategy(resources(), root, null, null, false);
+    NamingStrategy naming = ProjectDatabaseConfig.namingStrategy(resources(), root, null, null,
+        false);
+    return plainHibernate(naming) ? NamingStrategy.JPA : naming;
   }
 
   ModelExtractor.Mode extractorMode() throws Exception {

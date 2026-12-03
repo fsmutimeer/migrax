@@ -13,6 +13,44 @@ class ProjectContextTest {
   @TempDir
   Path directory;
 
+  // DHIS2 read through --classpath: plain Spring, no Spring Boot, so Hibernate's own names.
+  @Test
+  void guessesHibernatesNamingWithoutSpringBootOnAnExplicitClasspath() throws Exception {
+    Path app = Files.createDirectories(directory.resolve("app"));
+    Files.writeString(app.resolve("migrax.properties"), "migrax.package=org.example\n");
+    Path classes = Files.createDirectories(directory.resolve("classes"));
+    java.io.PrintStream err = new java.io.PrintStream(new java.io.ByteArrayOutputStream());
+
+    Project explicit = new Project(Args.parse(new String[] {"plan", "--dir", app.toString(),
+        "--classpath", classes.toString()}), err);
+    assertEquals(org.migrax.model.NamingStrategy.JPA, explicit.naming());
+    // doctor compares the two: they must agree, or it would advise switching to spring.
+    assertEquals(org.migrax.model.NamingStrategy.JPA, explicit.frameworkNaming());
+
+    Project guessed = new Project(Args.parse(new String[] {"plan", "--dir", app.toString()}),
+        err);
+    assertEquals(org.migrax.model.NamingStrategy.SPRING, guessed.naming());
+
+    Files.writeString(app.resolve("migrax.properties"),
+        "migrax.package=org.example\nmigrax.naming=spring\n");
+    Project configured = new Project(Args.parse(new String[] {"plan", "--dir", app.toString(),
+        "--classpath", classes.toString()}), err);
+    assertEquals(org.migrax.model.NamingStrategy.SPRING, configured.naming());
+  }
+
+  @Test
+  void aClasspathFileMayListOnePathPerLine() throws Exception {
+    String separator = java.io.File.pathSeparator;
+    Path lines = directory.resolve("cp.txt");
+    Files.writeString(lines, "lib/a.jar\r\nlib/b.jar\n\n  lib/c.jar  \n");
+    assertEquals("lib/a.jar" + separator + "lib/b.jar" + separator + "lib/c.jar",
+        ProjectContext.explicitClasspath(new String[] {"plan", "--classpath", "@" + lines}));
+    Path joined = directory.resolve("cp1.txt");
+    Files.writeString(joined, "lib/a.jar" + separator + "lib/b.jar\n");
+    assertEquals("lib/a.jar" + separator + "lib/b.jar",
+        ProjectContext.explicitClasspath(new String[] {"plan", "--classpath", "@" + joined}));
+  }
+
   @Test
   void findsProjectRootFromNestedWorkingDirectory() throws Exception {
     Path root = directory.resolve("project");

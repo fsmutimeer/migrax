@@ -29,6 +29,13 @@ public final class CockroachDialect extends PostgresDialect {
     return "cockroachdb";
   }
 
+  /** CockroachDB's computed columns: AS (expression) STORED or VIRTUAL. */
+  @Override
+  protected String generatedColumn(String name, String type, SchemaModel.Generated generated) {
+    return name + " " + type + " AS (" + generated.expression() + ")"
+        + (generated.stored() ? " STORED" : " VIRTUAL");
+  }
+
   /** As PostgreSQL, except that CockroachDB takes BLOB as another name for BYTES. */
   @Override
   public Map<String, String> missingColumnTypes() {

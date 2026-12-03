@@ -43,6 +43,12 @@ public final class DerbyDialect extends AbstractDialect {
     return "derby";
   }
 
+  /** Derby stores generated columns: no STORED or VIRTUAL keyword. */
+  @Override
+  protected String generatedColumn(String name, String type, SchemaModel.Generated generated) {
+    return name + " " + type + " GENERATED ALWAYS AS (" + generated.expression() + ")";
+  }
+
   @Override
   public boolean keepsComments() {
     return false;

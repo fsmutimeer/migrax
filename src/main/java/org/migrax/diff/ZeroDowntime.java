@@ -267,7 +267,7 @@ public final class ZeroDowntime {
     return new SchemaModel.Column(now.name(), type.sqlType(), old.nullable() || now.nullable(),
         type.length(), type.precision(), type.scale(), now.defaultValue(),
         old.unique() && now.unique(), type.identity(), now.sequenceName(), type.logicalType(),
-        now.comment());
+        now.comment(), now.generated());
   }
 
   private static final List<List<String>> LADDERS = List.of(
@@ -305,7 +305,7 @@ public final class ZeroDowntime {
   private static SchemaModel.Column with(SchemaModel.Column c, boolean nullable, boolean unique) {
     return new SchemaModel.Column(c.name(), c.sqlType(), nullable, c.length(), c.precision(),
         c.scale(), c.defaultValue(), unique, c.identity(), c.sequenceName(), c.logicalType(),
-        c.comment());
+        c.comment(), c.generated());
   }
 
   /** The same key columns, none of them renamed. */

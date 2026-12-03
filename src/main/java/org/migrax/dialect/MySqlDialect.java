@@ -453,6 +453,26 @@ public class MySqlDialect extends AbstractDialect {
       this.bareTextDefaults = bareTextDefaults;
     }
 
+    /**
+     * information_schema's generation expression, with quotes escaped as in check conditions
+     * ({@link #unescape}); EXTRA says STORED or VIRTUAL (PERSISTENT on old MariaDB).
+     */
+    @Override
+    public java.util.Map<String, SchemaModel.Generated> generatedColumns(
+        Connection connection, String schema, String table) {
+      java.util.Map<String, SchemaModel.Generated> generated = new java.util.LinkedHashMap<>();
+      for (String[] row : query(connection, "SELECT column_name, generation_expression, extra "
+          + "FROM information_schema.columns WHERE table_schema = "
+          + (schema == null ? "DATABASE()" : "?") + " AND table_name = ? "
+          + "AND generation_expression IS NOT NULL AND generation_expression <> ''",
+          schema == null ? new String[] {table} : new String[] {schema, table})) {
+        String extra = row[2] == null ? "" : row[2].toUpperCase(java.util.Locale.ROOT);
+        generated.put(row[0], new SchemaModel.Generated(unescape(row[1]),
+            extra.contains("STORED") || extra.contains("PERSISTENT")));
+      }
+      return generated;
+    }
+
     /** InnoDB creates an index named like the foreign key when the key has none. */
     @Override
     public boolean indexesForeignKeys() {

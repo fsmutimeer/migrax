@@ -364,7 +364,7 @@ public final class SpringDataJdbcSchemaReader {
         built.add(!primaryKey.contains(c.name()) || !c.nullable() ? c
             : new SchemaModel.Column(c.name(), c.sqlType(), false, c.length(), c.precision(),
                 c.scale(), c.defaultValue(), c.unique(), c.identity(), c.sequenceName(),
-                c.logicalType(), c.comment()));
+                c.logicalType(), c.comment(), c.generated()));
       }
       return new SchemaModel.Table(name, built,
           primaryKey.isEmpty() ? null : new SchemaModel.PrimaryKey(primaryKey),

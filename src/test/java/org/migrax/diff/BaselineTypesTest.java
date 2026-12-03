@@ -18,6 +18,23 @@ class BaselineTypesTest {
         List.of(), List.of())));
   }
 
+  // DHIS2's minmaxdataelement: DEFAULT nextval('hibernate_sequence'), while the entity takes its
+  // ids from that sequence through its generator and names none on the column.
+  @Test
+  void keepsTheSequenceDefaultWhenTheEntityNamesNoSequence() {
+    SchemaModel database = new SchemaModel(List.of(new SchemaModel.Table("minmax", List.of(
+        new SchemaModel.Column("id", "bigint", false, null, null, null, null, false, true,
+            "hibernate_sequence", "bigint")), null, List.of(), List.of())));
+    SchemaModel entities = new SchemaModel(List.of(new SchemaModel.Table("minmax", List.of(
+        new SchemaModel.Column("id", "bigint", false, null, null, null, null, false)), null,
+        List.of(), List.of())), List.of(new SchemaModel.Sequence("hibernate_sequence", 1L, 1L)));
+
+    SchemaModel.Column id = DatabaseBaseline.withSequenceDefaults(database, entities)
+        .table("minmax").column("id");
+    assertEquals("hibernate_sequence", id.sequenceName());
+    assertEquals(false, id.identity());
+  }
+
   @Test
   void doublePrecisionIsTheDatabasesDouble() {
     // Found on Shopizer: Hibernate 5.4's MySQL dialect writes "double precision", which MySQL

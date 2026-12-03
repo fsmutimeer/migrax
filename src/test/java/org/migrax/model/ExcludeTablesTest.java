@@ -15,6 +15,28 @@ class ExcludeTablesTest {
         new SchemaModel.PrimaryKey(List.of("id")), List.of(), List.of(keys));
   }
 
+  // DHIS2's SingleEvent.hbm.xml names both keys of singleevent_notes fk_singleevent_notes_eventid.
+  @Test
+  void aSecondForeignKeyWithTheSameNameGetsItsOwnName() {
+    SchemaModel.ForeignKey toNote = new SchemaModel.ForeignKey("fk_singleevent_notes_eventid",
+        List.of("noteid"), "note", List.of("noteid"), null, null);
+    SchemaModel.ForeignKey toEvent = new SchemaModel.ForeignKey("fk_singleevent_notes_eventid",
+        List.of("eventid"), "singleevent", List.of("eventid"), null, null);
+    ModelExtractor.Result result = new ModelExtractor.Result(new SchemaModel(List.of(
+        table("singleevent_notes", toNote, toEvent))), "test", Map.of());
+
+    List<SchemaModel.ForeignKey> keys = ModelExtractor.uniqueForeignKeyNames(result).model()
+        .table("singleevent_notes").foreignKeys();
+    // The key on eventid keeps the name that spells out its column; the other gets its own.
+    assertEquals(List.of("fk_singleevent_notes_noteid", "fk_singleevent_notes_eventid"),
+        keys.stream().map(SchemaModel.ForeignKey::name).toList());
+    assertEquals(List.of("eventid"), keys.get(1).columns());
+
+    ModelExtractor.Result distinct = new ModelExtractor.Result(new SchemaModel(List.of(
+        table("t", toNote))), "test", Map.of());
+    assertSame(distinct, ModelExtractor.uniqueForeignKeyNames(distinct));
+  }
+
   @Test
   void leavesOutTheTablesAndTheKeysThatPointAtThem() {
     SchemaModel.ForeignKey toFake = new SchemaModel.ForeignKey("fk_run_fake", List.of("fake_id"),

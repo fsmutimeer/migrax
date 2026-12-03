@@ -19,11 +19,15 @@ import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.TreeSet;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 /**
  * Adopts existing databases, managed by Flyway or Liquibase or built without a migration tool,
@@ -62,8 +66,9 @@ public final class Importer {
    * {@code ddl-auto} made them, and Flyway only changes them), it also writes the current
    * schema as a Flyway baseline migration,
    * {@code B<newest version>__migrax_baseline.sql}: a new database runs it instead of the files
-   * up to that version. Without a dialect, or with Java migrations in the history (they may
-   * create tables), no baseline is written.
+   * up to that version. Also when Java migrations made the tables (DHIS2): Migrax can't run
+   * Flyway's Java classes, so the baseline is how a new database gets them. Without a dialect,
+   * no baseline is written.
    *
    * @param dialect the database's dialect, or null to write no baseline
    * @param schema the schema read, or null for the connection's default
@@ -80,6 +85,8 @@ public final class Importer {
     List<Migration> toRecord = new ArrayList<>();
     List<String> notes = new ArrayList<>();
     String baseline = null;
+    int javaMigrations = 0;
+    List<String> skipped = new ArrayList<>();
     for (String[] row : rows) {
       String version = row[0];
       String type = row[1] == null ? "" : row[1].toUpperCase(Locale.ROOT);
@@ -91,6 +98,7 @@ public final class Importer {
         continue;
       }
       if (type.startsWith("JDBC") || type.startsWith("SPRING_JDBC")) {
+        javaMigrations++;
         String simpleName = script.substring(script.lastIndexOf('.') + 1);
         toRecord.add(new Migration(simpleName, Migration.Kind.VERSIONED, null,
             "java:" + script, null));
@@ -100,10 +108,12 @@ public final class Importer {
       Path file = folder.resolve(fileName);
       if (!Files.isRegularFile(file)) {
         notes.add("Skipped " + script + ": the file is not in " + folder + ".");
+        skipped.add(fileName);
         continue;
       }
       toRecord.add(Migration.load(file));
     }
+    refuseFilesInSubfolders(folder, skipped);
     if (baseline != null) {
       for (Path file : files) {
         String name = file.getFileName().toString();
@@ -125,7 +135,7 @@ public final class Importer {
     // Decided before anything is recorded, so a refusal leaves no half-done import.
     List<String> missing = List.of();
     Path baselineFile = null;
-    if (dialect != null && newest != null && toRecord.stream().noneMatch(Migration::isJava)) {
+    if (dialect != null && newest != null) {
       List<Pattern> created = createdTables(files);
       missing = DatabaseSchemaReader.read(connection, schema).tables().stream()
           .map(SchemaModel.Table::name)
@@ -149,14 +159,17 @@ public final class Importer {
       return new Report(recorded, notes, earlier);
     }
     writeBaseline(connection, dialect, baselineFile, schema, entities, "Baseline written by "
-        + "the Flyway import on " + LocalDate.now() + ": the Flyway files don't create the "
+        + "the Flyway import on " + LocalDate.now() + ": the Flyway SQL files don't create the "
         + "tables.");
     recorded += new MigrationRunner().markApplied(connection,
         List.of(Migration.load(baselineFile)));
     int shown = Math.min(missing.size(), 5);
     notes.add("The Flyway files don't create " + missing.size() + " of the database's tables ("
         + Log.terminalText(String.join(", ", missing.subList(0, shown)))
-        + (missing.size() > shown ? ", ..." : "") + "), as when Hibernate's ddl-auto made them. "
+        + (missing.size() > shown ? ", ..." : "") + "), "
+        + (javaMigrations > 0 ? "so Java migrations (" + javaMigrations + " in the history) "
+            + "or Hibernate's ddl-auto made them; Migrax doesn't run Flyway's Java classes. "
+            : "as when Hibernate's ddl-auto made them. ")
         + "Wrote " + baselineFile.getFileName() + " with the current schema: a new database "
         + "runs it instead of the files up to version " + newest + ".");
     List<String> other = otherContent(files, newest);
@@ -167,6 +180,39 @@ public final class Importer {
           + ". Put what a new database needs in a migration ('migrax new <name>').");
     }
     return new Report(recorded, notes, baselineFile);
+  }
+
+  /**
+   * Refuses the import, before anything is recorded, when the Flyway files it misses are in
+   * subfolders of the migration folder: Flyway reads subfolders (DHIS2 keeps 2.31/, 2.32/ ...),
+   * Migrax only the folder itself, where rollback/ holds the rollback scripts.
+   */
+  private static void refuseFilesInSubfolders(Path folder, List<String> skipped)
+      throws IOException {
+    if (skipped.isEmpty() || !Files.isDirectory(folder)) {
+      return;
+    }
+    Set<String> names = new HashSet<>(skipped);
+    Path rollbacks = folder.resolve("rollback");
+    List<Path> misplaced;
+    try (Stream<Path> paths = Files.walk(folder)) {
+      misplaced = paths.filter(path -> Files.isRegularFile(path)
+          && !path.getParent().equals(folder) && !path.startsWith(rollbacks)
+          && names.contains(path.getFileName().toString())).toList();
+    }
+    int found = misplaced.size();
+    TreeSet<String> subfolders = new TreeSet<>();
+    misplaced.forEach(path -> subfolders.add(
+        folder.relativize(path.getParent()).toString().replace('\\', '/')));
+    if (found == 0) {
+      return;
+    }
+    List<String> shown = subfolders.stream().limit(5).toList();
+    throw new IllegalStateException(found + " of the Flyway files are in subfolders of "
+        + folder + " (" + Log.terminalText(String.join(", ", shown))
+        + (subfolders.size() > shown.size() ? ", ..." : "") + "). Migrax reads migrations "
+        + "only from the folder itself: move the files into it (their versions keep them "
+        + "apart) and run the import again. Nothing was recorded.");
   }
 
   /** A table name part: quoted, or plain with Flyway placeholders such as ${schema}. */
@@ -438,6 +484,12 @@ public final class Importer {
         .append("-- ").append(origin).append("\n")
         .append("-- Existing databases record this migration as applied without running it;\n")
         .append("-- new databases create the schema from it. Review the types before use.\n\n");
+    // The schema's own functions that generated columns, defaults and checks call: a new
+    // database needs them before the tables.
+    for (String function : dialect.schemaCatalog().functionDefinitions(connection, schema,
+        current)) {
+      sql.append(function).append(";\n\n");
+    }
     for (var operation : dialect.prepare(new DiffEngine().diff(SchemaModel.empty(), current),
         SchemaModel.empty(), current)) {
       sql.append(dialect.render(operation)).append(";\n");

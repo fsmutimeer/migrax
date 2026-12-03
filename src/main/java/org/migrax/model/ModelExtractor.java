@@ -121,8 +121,8 @@ public final class ModelExtractor {
   public static Result extract(ClassLoader loader, String basePackage, NamingStrategy naming,
                                Dialect dialect, Map<String, String> hibernateSettings, Mode mode)
       throws Exception {
-    return excludeTables(withoutKeyUniques(
-            read(loader, basePackage, naming, dialect, hibernateSettings, mode)),
+    return excludeTables(uniqueForeignKeyNames(withoutKeyUniques(
+            read(loader, basePackage, naming, dialect, hibernateSettings, mode))),
         hibernateSettings == null ? null : hibernateSettings.get(EXCLUDE_TABLES));
   }
 
@@ -145,13 +145,79 @@ public final class ModelExtractor {
       List<SchemaModel.Column> columns = table.columns().stream()
           .map(c -> c != column ? c : new SchemaModel.Column(c.name(), c.sqlType(),
               c.nullable(), c.length(), c.precision(), c.scale(), c.defaultValue(), false,
-              c.identity(), c.sequenceName(), c.logicalType(), c.comment()))
+              c.identity(), c.sequenceName(), c.logicalType(), c.comment(), c.generated()))
           .toList();
       tables.add(new SchemaModel.Table(table.name(), columns, table.primaryKey(),
           table.indexes(), table.foreignKeys(), table.checks(), table.comment()));
     }
     return changed ? new Result(new SchemaModel(tables, result.model().sequences()),
         result.source(), result.entities()) : result;
+  }
+
+  /**
+   * Gives a foreign key whose name another key of its table already has a name of its own
+   * ({@code fk_<table>_<columns>}). A table can hold one constraint per name: DHIS2's
+   * SingleEvent.hbm.xml names two keys fk_singleevent_notes_eventid, so the second
+   * {@code ADD CONSTRAINT} failed and plan dropped and re-added the key on every run.
+   *
+   * @since 0.20.1
+   */
+  static Result uniqueForeignKeyNames(Result result) {
+    List<SchemaModel.Table> tables = new ArrayList<>();
+    boolean changed = false;
+    for (SchemaModel.Table table : result.model().tables()) {
+      Set<String> taken = new HashSet<>();
+      table.foreignKeys().forEach(key -> {
+        if (key.name() != null) {
+          taken.add(key.name().toLowerCase(Locale.ROOT));
+        }
+      });
+      // Which key keeps a shared name: the first whose columns the name spells out
+      // (fk_singleevent_notes_eventid is the key on eventid), else the first.
+      Map<String, SchemaModel.ForeignKey> keeper = new HashMap<>();
+      for (SchemaModel.ForeignKey key : table.foreignKeys()) {
+        if (key.name() == null) {
+          continue;
+        }
+        String name = key.name().toLowerCase(Locale.ROOT);
+        SchemaModel.ForeignKey current = keeper.get(name);
+        if (current == null || !spellsOut(name, current) && spellsOut(name, key)) {
+          keeper.put(name, key);
+        }
+      }
+      List<SchemaModel.ForeignKey> keys = new ArrayList<>();
+      for (SchemaModel.ForeignKey key : table.foreignKeys()) {
+        if (key.name() == null || keeper.get(key.name().toLowerCase(Locale.ROOT)) == key) {
+          keys.add(key);
+          continue;
+        }
+        String base = SchemaModel.boundedName(("fk_" + table.name() + "_"
+            + String.join("_", key.columns())).toLowerCase(Locale.ROOT));
+        String name = base;
+        for (int n = 2; taken.contains(name.toLowerCase(Locale.ROOT)); n++) {
+          name = SchemaModel.boundedName(base + "_" + n);
+        }
+        taken.add(name.toLowerCase(Locale.ROOT));
+        Log.warnOnce("duplicate foreign key " + table.name() + "." + key.name(), "Two foreign "
+            + "keys of table {} are named {}: the one on ({}) is named {} instead, as a table "
+            + "holds one constraint per name. Give it its own name in the mapping to choose.",
+            Log.terminalText(table.name()), Log.terminalText(key.name()),
+            Log.terminalText(String.join(", ", key.columns())), name);
+        keys.add(new SchemaModel.ForeignKey(name, key.columns(), key.referencedTable(),
+            key.referencedColumns(), key.onDelete(), key.onUpdate()));
+        changed = true;
+      }
+      tables.add(keys.equals(table.foreignKeys()) ? table
+          : new SchemaModel.Table(table.name(), table.columns(), table.primaryKey(),
+              table.indexes(), keys, table.checks(), table.comment()));
+    }
+    return changed ? new Result(new SchemaModel(tables, result.model().sequences()),
+        result.source(), result.entities()) : result;
+  }
+
+  private static boolean spellsOut(String name, SchemaModel.ForeignKey key) {
+    return key.columns().stream()
+        .allMatch(column -> name.contains(column.toLowerCase(Locale.ROOT)));
   }
 
   /**
@@ -297,10 +363,36 @@ public final class ModelExtractor {
         ? "javax.persistence" : "jakarta.persistence";
   }
 
-  /** True when every entity uses the persistence API that the Hibernate version maps. */
+  /**
+   * The persistence API the Hibernate on the class loader maps. By version, except for the
+   * jakarta builds of Hibernate 5.5 and 5.6 (hibernate-core-jakarta, used by DHIS2), whose
+   * persistence provider implements jakarta.persistence.
+   *
+   * @since 0.20.1
+   */
+  public static String persistencePackage(ClassLoader loader, String version) {
+    String byVersion = persistencePackage(version);
+    if (!byVersion.startsWith("javax") || loader == null) {
+      return byVersion;
+    }
+    try {
+      Class<?> provider = Class.forName("org.hibernate.jpa.HibernatePersistenceProvider", false,
+          loader);
+      for (Class<?> type : provider.getInterfaces()) {
+        if (type.getName().equals("jakarta.persistence.spi.PersistenceProvider")) {
+          return "jakarta.persistence";
+        }
+      }
+    } catch (ClassNotFoundException | LinkageError e) {
+      // No provider class to ask: the version decides.
+    }
+    return byVersion;
+  }
+
+  /** True when every entity uses the persistence API that the Hibernate on the loader maps. */
   public static boolean matchingEntities(ClassLoader loader, String basePackage, String version)
       throws Exception {
-    String entity = persistencePackage(version) + ".Entity";
+    String entity = persistencePackage(loader, version) + ".Entity";
     for (Class<?> type : JpaExtractor.scanEntities(loader, basePackage)) {
       boolean matches = false;
       for (java.lang.annotation.Annotation annotation : type.getAnnotations()) {
@@ -568,8 +660,8 @@ public final class ModelExtractor {
     String version = hibernateVersion(loader);
     if (!matchingEntities(loader, basePackage, version)) {
       // Hibernate 4 and 5 map only javax.persistence entities, Hibernate 6+ only jakarta ones.
-      throw new IllegalStateException("Not every entity uses " + persistencePackage(version)
-          + ", which Hibernate " + version + " requires.");
+      throw new IllegalStateException("Not every entity uses "
+          + persistencePackage(loader, version) + ", which Hibernate " + version + " requires.");
     }
     classes.addAll(JpaExtractor.scanAnnotated(loader, basePackage, "Converter"));
     addListed(classes, files, loader);
@@ -580,7 +672,8 @@ public final class ModelExtractor {
     try {
       SchemaModel model = (SchemaModel) reader.getMethod("read", List.class, Map.class,
           NamingStrategy.class, Dialect.class).invoke(instance, classes,
-          withMappingFiles(settings, files), naming, dialect);
+          withProjectDialect(loader, basePackage, dialect, version,
+              withMappingFiles(settings, files)), naming, dialect);
       return new Result(model, source, entities(reader, instance));
     } catch (java.lang.reflect.InvocationTargetException e) {
       Throwable cause = e.getCause();
@@ -642,6 +735,55 @@ public final class ModelExtractor {
   }
 
   /**
+   * The settings with the project's own Hibernate dialect when the application sets it in code
+   * rather than in its configuration: DHIS2 always runs DhisPostgresDialect, which maps JSON
+   * objects to jsonb where Hibernate's PostgreSQL dialect writes json. Taken only when no
+   * hibernate.dialect is set and exactly one public Dialect subclass in the entity packages
+   * extends a Hibernate dialect of the target database.
+   */
+  static Map<String, String> withProjectDialect(ClassLoader loader, String basePackage,
+                                                Dialect dialect, String version,
+                                                Map<String, String> settings) {
+    if (settings.containsKey("hibernate.dialect") || dialect == null || basePackage == null) {
+      return settings;
+    }
+    int major = version.matches("\\d+\\..*")
+        ? Integer.parseInt(version.substring(0, version.indexOf('.'))) : 6;
+    List<Class<?>> found;
+    try {
+      Class<?> base = Class.forName("org.hibernate.dialect.Dialect", false, loader);
+      found = org.migrax.util.ClassScanner.scanMapped(loader, basePackage, type ->
+          type.getSimpleName().endsWith("Dialect") && base.isAssignableFrom(type)
+              && java.lang.reflect.Modifier.isPublic(type.getModifiers())
+              && !java.lang.reflect.Modifier.isAbstract(type.getModifiers())
+              && extendsDialectOf(type, dialect, major));
+    } catch (Exception | LinkageError e) {
+      Log.debug("Looked for the project's own Hibernate dialect: {}", e.toString());
+      return settings;
+    }
+    if (found.size() != 1) {
+      return settings;
+    }
+    String name = found.get(0).getName();
+    Log.infoOnce("project dialect " + name, "Reading the entities with the project's own "
+        + "Hibernate dialect {}. Set hibernate.dialect in migrax.properties to use another.",
+        Log.terminalText(name));
+    Map<String, String> all = new HashMap<>(settings);
+    all.put("hibernate.dialect", name);
+    return all;
+  }
+
+  private static boolean extendsDialectOf(Class<?> type, Dialect dialect, int major) {
+    for (Class<?> parent = type.getSuperclass(); parent != null;
+         parent = parent.getSuperclass()) {
+      if (dialect.usesHibernateDialect(parent.getName(), major)) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
    * Starts the application's Hibernate against a database with schema validation.
    *
    * @return null when Hibernate accepts the schema, otherwise Hibernate's error
@@ -669,7 +811,8 @@ public final class ModelExtractor {
       Object instance = validator.getConstructor().newInstance();
       return (String) validator.getMethod("validate", List.class, Map.class,
           NamingStrategy.class, Dialect.class, String.class, String.class, String.class)
-          .invoke(instance, classes, withMappingFiles(settings, files), naming, dialect,
+          .invoke(instance, classes, withProjectDialect(loader, basePackage, dialect, version,
+              withMappingFiles(settings, files)), naming, dialect,
               url, user, password);
     } finally {
       HibernateConnectionLog.release();
