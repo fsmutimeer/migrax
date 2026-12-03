@@ -162,6 +162,9 @@ public final class Hibernate4SchemaReader {
     for (Class<?> type : classes) {
       call(configuration, "addAnnotatedClass", type);
     }
+    for (String resource : org.migrax.model.ModelExtractor.hbmMappings(settings)) {
+      call(configuration, "addResource", resource);
+    }
     return configuration;
   }
 

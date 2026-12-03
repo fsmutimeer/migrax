@@ -16,6 +16,18 @@ All notable changes to Migrax are listed here. The format follows
   `longtext`, `datetime` or `tinyint`, or `binary`, on PostgreSQL, CockroachDB or YugabyteDB.
   It usually comes from an entity's `columnDefinition` and otherwise fails only when the
   migration runs.
+- Entities mapped in `hbm.xml` files are read through Hibernate: the `<mapping>` entries of
+  `hibernate.cfg.xml` and every `*.hbm.xml` file under the entity package, next to the annotated
+  entities, with the `<property>` settings of `hibernate.cfg.xml` where the application's
+  config has none. Before, such a project failed to read ("references an unknown entity").
+- `migrax.exclude-entities` leaves entity classes out, for an application that maps one table
+  with several entities and uses one of them (one per database, for example). Migrax warns when
+  several unrelated entities map the same table.
+- `--classpath @<file>` reads the classpath from a file.
+- On the first `generate`, when the entity tables are in the database only under another
+  spelling (`catalog` and `CATALOG`), Migrax stops (MXE121) and names the naming to set: the
+  guessed naming would have created a second set of tables. Found on an application that sets
+  up Hibernate itself inside Spring Boot.
 
 ### Security
 
@@ -29,6 +41,31 @@ All notable changes to Migrax are listed here. The format follows
 
 ### Fixed
 
+- `import liquibase` finds Liquibase's history table under another name (its
+  `databaseChangeLogTableName` setting, such as `liquibasechangelog`) by its columns, or as
+  `--table` names it, and leaves both of Liquibase's tables out of the baseline and of drift.
+  The database driver's warnings about the missing usual table are gone too.
+- `import liquibase` and `import database` no longer stop when the entities can't be read: they
+  write the baseline from the database and save no snapshot, as `import flyway` did.
+- On MySQL and MariaDB, an index named like its foreign key is kept when the primary key or
+  another index already starts with the key's columns: the database made none itself then, so a
+  migration created it. On a database where such an index is left over, the first `generate`
+  or an import now sees it, and `generate` may propose dropping it.
+- `@Id @Column(unique = true)` no longer adds a unique constraint on the primary key column;
+  Hibernate leaves it out too. An older snapshot that has it gives no change.
+- The entity package guess uses the package of the entities in the sources when the Maven
+  groupId or Gradle group holds none of them, or the build names no group.
+- `drift`, `report`, `environments` and the drift check at startup leave out a table that one of
+  the SQL migrations creates and no entity maps (a table a library needs), instead of calling it
+  a change made outside migrations.
+- Reading a Gradle project works when its `gradle.properties` turns on the configuration cache
+  or Isolated Projects.
+- The Gradle plugin's tasks work with the configuration cache, with a classpath longer than
+  a Windows command line may be, and in a module without Java sources.
+- The first `generate` against a MySQL or MariaDB database that Hibernate built no longer wants
+  to change every `Double` column: `double precision` and `double` are the same type.
+- `doctor` no longer warns about a snapshot's naming when there is no snapshot, and SLF4J's "No
+  SLF4J providers were found" lines from the project's classpath are no longer printed.
 - On MySQL, MariaDB and TiDB, a backslash in a double-quoted string (`"a\"; b"`) no longer
   ends the string when Migrax splits a migration into statements.
 - A migration file that isn't UTF-8 is reported by name, instead of "Input length = 1".

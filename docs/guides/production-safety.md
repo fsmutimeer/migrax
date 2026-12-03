@@ -77,6 +77,9 @@ or with the entities (`--entities`). It reports missing and extra tables and col
 unique constraints, nullability, type changes and narrowed columns. It exits with code 2 when it
 finds drift, so it can run on a schedule.
 
+A table that one of your SQL migrations creates and no entity maps, such as a table a library
+needs, is no drift: `drift` and the check at startup leave it out, and `drift` says so.
+
 ### Drift at startup
 
 New in Migrax 0.16.0.

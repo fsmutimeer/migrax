@@ -29,6 +29,9 @@ public abstract class MigraxExtension {
   /** Extra arguments for every task, e.g. --verbose. */
   public abstract ListProperty<String> getArgs();
 
-  /** Migrax version used to run the tasks; defaults to the plugin's version. */
+  /**
+   * Migrax version used to run the tasks; defaults to the plugin's version. The tasks pass the
+   * classpath as {@code --classpath @<file>}, which needs Migrax 0.20.1 or newer.
+   */
   public abstract Property<String> getVersion();
 }

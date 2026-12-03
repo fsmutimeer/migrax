@@ -224,6 +224,19 @@ public class SchemaCatalog {
   }
 
   /**
+   * Whether the database's own foreign key index ({@link #indexesForeignKeys()}) is made even
+   * when the primary key or another index already starts with the key's columns (H2, HSQLDB).
+   * MySQL and MariaDB make none then, so an index named like the key there was created on
+   * purpose. False by default.
+   *
+   * @return true when every foreign key gets an index of the database's own
+   * @since 0.20.1
+   */
+  public boolean indexesCoveredForeignKeys() {
+    return false;
+  }
+
+  /**
    * Whether the database made this constraint or index name itself, for a constraint created
    * without one (H2's {@code CONSTRAINT_B}, HSQLDB's {@code SYS_FK_10093}). Written into a
    * baseline, such a name collides with the next one the database makes up, so a database read

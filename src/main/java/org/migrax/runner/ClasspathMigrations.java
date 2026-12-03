@@ -52,6 +52,29 @@ public final class ClasspathMigrations {
     return migrations;
   }
 
+  /**
+   * SQL migrations of the locations as the application names them: classpath folders
+   * ({@code db/migration}, {@code classpath:db/migration}) and folders on disk
+   * ({@code filesystem:<path>}). The Java API and the drift check at startup read them so.
+   *
+   * @since 0.20.1
+   */
+  public static List<Migration> loadLocations(ClassLoader loader, List<String> locations)
+      throws Exception {
+    List<String> classpath = new ArrayList<>();
+    List<java.nio.file.Path> folders = new ArrayList<>();
+    for (String location : locations) {
+      if (location.startsWith("filesystem:")) {
+        folders.add(java.nio.file.Path.of(location.substring("filesystem:".length())));
+      } else {
+        classpath.add(location);
+      }
+    }
+    List<Migration> found = new ArrayList<>(load(loader, classpath));
+    found.addAll(Migration.load(MigrationLoader.sqlFiles(folders)));
+    return found;
+  }
+
   /** SQL migrations in a classpath folder such as {@code db/migration}; sub-folders skipped. */
   public static List<Migration> load(ClassLoader loader, String location) throws IOException {
     String folder = location.replace("classpath:", "").replaceAll("^/+", "")

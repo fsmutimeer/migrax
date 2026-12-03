@@ -131,7 +131,9 @@ final class DoctorCommand implements Command {
       doctor.info("Naming: " + project.naming().id()
           + " (must match Hibernate; set migrax.naming=spring|jpa|jpa-snake|micronaut to change)");
       NamingStrategy fresh = project.frameworkNaming();
-      if (!fresh.equals(project.naming())) {
+      // Only a naming the snapshot recorded: one set by --naming or a setting is meant.
+      if (!fresh.equals(project.naming()) && Files.exists(project.snapshot())
+          && !project.namingConfigured()) {
         doctor.warn("The snapshot was made with '" + project.naming().id() + "' naming, but "
             + project.framework().label()
             + " uses '" + fresh.id() + "'. Migrax keeps '" + project.naming().id()

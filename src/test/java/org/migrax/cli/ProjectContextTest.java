@@ -111,4 +111,23 @@ class ProjectContextTest {
       System.clearProperty("migrax.drivers");
     }
   }
+
+  @Test
+  void readsTheClasspathFromAFile(@TempDir Path dir) throws Exception {
+    // The Gradle plugin passes it so: a large project's classpath is too long for Windows.
+    Path file = dir.resolve("classpath.txt");
+    Files.writeString(file, "a.jar" + java.io.File.pathSeparator + "b.jar\n");
+    assertEquals("a.jar" + java.io.File.pathSeparator + "b.jar",
+        ProjectContext.explicitClasspath(new String[] {"--classpath", "@" + file}));
+    assertEquals("plain.jar",
+        ProjectContext.explicitClasspath(new String[] {"--classpath", "plain.jar"}));
+
+    Files.writeString(file, "  \n");
+    UsageException empty = org.junit.jupiter.api.Assertions.assertThrows(UsageException.class,
+        () -> ProjectContext.explicitClasspath(new String[] {"--classpath", "@" + file}));
+    assertTrue(empty.getMessage().contains("is empty"), empty.getMessage());
+    org.junit.jupiter.api.Assertions.assertThrows(UsageException.class,
+        () -> ProjectContext.explicitClasspath(new String[] {"--classpath",
+            "@" + dir.resolve("missing.txt")}));
+  }
 }

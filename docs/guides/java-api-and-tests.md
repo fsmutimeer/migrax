@@ -90,7 +90,7 @@ user = "test", password = "test")`. Use a database that only tests use.
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `entities` | `migrax.package`, else the Maven groupId | Package that holds the entities |
+| `entities` | `migrax.package`, else the Maven groupId (or the package of the `@Entity` sources when it holds none of them) | Package that holds the entities |
 | `locations` | `db/migration` | Migration folders on the classpath; `filesystem:<path>` for folders on disk |
 | `javaPackage` | `db.migration` | Package of `JavaMigration` classes |
 | `validate` | `true` | Compare the migrated schema with the entities |

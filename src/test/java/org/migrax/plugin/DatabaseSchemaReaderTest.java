@@ -308,6 +308,24 @@ class DatabaseSchemaReaderTest {
   }
 
   @Test
+  void anIndexNamedLikeItsForeignKeyIsKeptWhenThePrimaryKeyAlreadyCoversIt() {
+    // Found on OpenMRS (MariaDB): the primary key (user_id, role) starts with the foreign key's
+    // column, so MariaDB made no index for it; Liquibase created user_role_to_users.
+    var key = new SchemaModel.ForeignKey("user_role_to_users", List.of("user_id"), "users",
+        List.of("user_id"));
+    var index = new SchemaModel.Index("user_role_to_users", List.of("user_id"), false);
+    var primaryKey = new SchemaModel.PrimaryKey(List.of("user_id", "role"), "user_role_pkey");
+    assertFalse(DatabaseSchemaReader.backsForeignKey(index, List.of(key), primaryKey,
+        List.of(index)), "made on purpose");
+    var other = new SchemaModel.PrimaryKey(List.of("role", "user_id"), "user_role_pkey");
+    assertTrue(DatabaseSchemaReader.backsForeignKey(index, List.of(key), other,
+        List.of(index)), "the database's own index for the key");
+    var covering = new SchemaModel.Index("ix_user_role", List.of("user_id", "role"), false);
+    assertFalse(DatabaseSchemaReader.backsForeignKey(index, List.of(key), other,
+        List.of(index, covering)), "another index covers the key");
+  }
+
+  @Test
   void readsAnIndexNamedLikeItsForeignKeyWhereTheDatabaseDoesNotCreateOne() throws Exception {
     try (var connection = DriverManager.getConnection("jdbc:sqlite::memory:")) {
       try (var statement = connection.createStatement()) {

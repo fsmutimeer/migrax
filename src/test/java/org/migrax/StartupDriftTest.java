@@ -114,6 +114,18 @@ class StartupDriftTest {
   }
 
   @Test
+  void aTableAMigrationCreatesIsNoDrift() throws Exception {
+    // Found on Apereo CAS: Spring Integration's lock table, written by hand in a migration.
+    packageSnapshot("META-INF/migrax/snapshot.json");
+    Files.writeString(classes.resolve("db/migration/0002_lock.sql"),
+        "CREATE TABLE int_lock (lock_key CHAR(36) NOT NULL PRIMARY KEY);\n");
+    StartupMigrations.migrate(dataSource, Map.of(), loader);
+    assertEquals(List.of(), check("fail"));
+    execute("CREATE TABLE manual (id INT)");
+    assertEquals(1, check("warn").size(), "a table made by hand still counts");
+  }
+
+  @Test
   void warnLogsEveryDifference() throws Exception {
     packageSnapshot("META-INF/migrax/snapshot.json");
     StartupMigrations.migrate(dataSource, Map.of(), loader);

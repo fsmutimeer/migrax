@@ -61,7 +61,7 @@ Runs every check Migrax needs and explains how to fix anything that fails. Exits
 | `--user <name>` | Database user |
 | `--password <secret>` | Database password (prefer env vars) |
 | `--password-file <path>` | Read the database password from a file (mounted secret) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--extractor <mode>` | auto, hibernate, eclipselink, openjpa, spring-data-jdbc, micronaut-data or annotations (default: auto) |
 | `--schema-file <path>` | SQL file with the desired schema, instead of entities |
@@ -111,7 +111,7 @@ them). See
 
 | Option | Meaning |
 |---|---|
-| `--table <name>` | Flyway history table (default: flyway_schema_history) |
+| `--table <name>` | History table (default: flyway_schema_history or DATABASECHANGELOG) |
 | `--name <name>` | Migration file name (default: next number + description) |
 | `--schema <name>` | Database schema to read |
 | `--url <jdbc-url>` | Database URL (default: application config) |
@@ -120,7 +120,7 @@ them). See
 | `--password-file <path>` | Read the database password from a file (mounted secret) |
 | `--locations <paths>` | Migration folders, comma-separated (e.g. filesystem:db/sql) |
 | `--dialect <name>` | postgresql, cockroachdb, yugabytedb, mysql, mariadb, tidb, sqlserver, oracle, h2, hsqldb, derby, sqlite |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -149,7 +149,7 @@ For a database whose tables already exist (created by hand, by a script or by an
 | `--password-file <path>` | Read the database password from a file (mounted secret) |
 | `--locations <paths>` | Migration folders, comma-separated (e.g. filesystem:db/sql) |
 | `--java-package <pkg>` | Package of Java migrations (default: db.migration; `db.<name>` with --database) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -194,7 +194,7 @@ Compiles the project if needed, compares the entities with `.migrax/snapshot.jso
 | `--password-file <path>` | Read the database password from a file (mounted secret) |
 | `--schema <name>` | Database schema to read |
 | `--locations <paths>` | Migration folders, comma-separated (e.g. filesystem:db/sql) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--refresh` | Re-resolve dependencies even if cached |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
@@ -225,7 +225,7 @@ Applies pending SQL and Java migrations in order, then new or changed repeatable
 | `--password-file <path>` | Read the database password from a file (mounted secret) |
 | `--locations <paths>` | Migration folders, comma-separated (e.g. filesystem:db/sql) |
 | `--java-package <pkg>` | Package of Java migrations (default: db.migration; `db.<name>` with --database) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -257,7 +257,7 @@ Lists migrations as applied [X], pending [ ] or a problem [!], without changing 
 | `--extractor <mode>` | auto, hibernate, eclipselink, openjpa, spring-data-jdbc, micronaut-data or annotations (default: auto) |
 | `--schema-file <path>` | SQL file with the desired schema, instead of entities |
 | `--scratch-url <url>` | Empty database to read the schema file in (default: Docker) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--refresh` | Re-resolve dependencies even if cached |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
@@ -286,7 +286,7 @@ Shows the operations and SQL for current entity changes without writing files. `
 | `--schema-file <path>` | SQL file with the desired schema, instead of entities |
 | `--scratch-url <url>` | Empty database to read the schema file in (default: Docker) |
 | `--url <jdbc-url>` | Database URL (default: application config) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--refresh` | Re-resolve dependencies even if cached |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
@@ -315,7 +315,7 @@ Runs the rollback script of the newest applied migration (or several) and remove
 | `--password <secret>` | Database password (prefer env vars) |
 | `--password-file <path>` | Read the database password from a file (mounted secret) |
 | `--locations <paths>` | Migration folders, comma-separated (e.g. filesystem:db/sql) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -355,7 +355,7 @@ Exits with code 2 when the entities differ from `.migrax/snapshot.json`, and wit
 | `--extractor <mode>` | auto, hibernate, eclipselink, openjpa, spring-data-jdbc, micronaut-data or annotations (default: auto) |
 | `--schema-file <path>` | SQL file with the desired schema, instead of entities |
 | `--scratch-url <url>` | Empty database to read the schema file in (default: Docker) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--refresh` | Re-resolve dependencies even if cached |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
@@ -406,7 +406,7 @@ Starts a throwaway database (H2, HSQLDB and Derby in memory, Docker for other en
 | `--schema-file <path>` | SQL file with the desired schema, instead of entities |
 | `--scratch-url <url>` | Empty database to read the schema file in (default: Docker) |
 | `--locations <paths>` | Migration folders, comma-separated (e.g. filesystem:db/sql) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -432,7 +432,7 @@ Reads the database schema and reports manual changes: missing or extra tables, c
 | `--package <name>` | Entity package (default: MIGRAX_PACKAGE or pom groupId) |
 | `--naming <strategy>` | spring, jpa, jpa-snake or micronaut (default: detected) |
 | `--extractor <mode>` | auto, hibernate, eclipselink, openjpa, spring-data-jdbc, micronaut-data or annotations (default: auto) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -456,7 +456,7 @@ Compares the schema of the source database (for example staging) with the projec
 | `--user <name>` | Database user |
 | `--password <secret>` | Database password (prefer env vars) |
 | `--password-file <path>` | Read the database password from a file (mounted secret) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -477,7 +477,7 @@ Asks each environment's database (`migrax.environments.<name>.url`) which migrat
 | `--json` | Machine-readable output |
 | `--locations <paths>` | Migration folders, comma-separated (e.g. filesystem:db/sql) |
 | `--java-package <pkg>` | Package of Java migrations (default: db.migration; `db.<name>` with --database) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -507,7 +507,7 @@ Writes one HTML page (default `migrax-report.html`) for reviews and CI artifacts
 | `--password <secret>` | Database password (prefer env vars) |
 | `--password-file <path>` | Read the database password from a file (mounted secret) |
 | `--locations <paths>` | Migration folders, comma-separated (e.g. filesystem:db/sql) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -554,7 +554,7 @@ Renumbers migrations that share a number after a git merge (the one added later 
 | `--scratch-url <url>` | Empty database to read the schema file in (default: Docker) |
 | `--url <jdbc-url>` | Database URL (default: application config) |
 | `--locations <paths>` | Migration folders, comma-separated (e.g. filesystem:db/sql) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -591,7 +591,7 @@ and nothing needs repairing: fix the file and run `migrax migrate` again.
 | `--password <secret>` | Database password (prefer env vars) |
 | `--password-file <path>` | Read the database password from a file (mounted secret) |
 | `--locations <paths>` | Migration folders, comma-separated (e.g. filesystem:db/sql) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -621,7 +621,7 @@ must never run.
 | `--password-file <path>` | Read the database password from a file (mounted secret) |
 | `--schema <name>` | Database schema to read |
 | `--schemas <a,b>` | Run for each schema (multi-tenant) |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -647,7 +647,7 @@ migration back, drop its backups: `--drop` removes them all, or only those of on
 | `--password <secret>` | Database password (prefer env vars) |
 | `--password-file <path>` | Read the database password from a file (mounted secret) |
 | `--schema <name>` | Database schema to read |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
 | `--dir <path>` | Project folder (default: current folder) |
@@ -666,7 +666,7 @@ Prints the schema model Migrax builds from the entities.
 | `--naming <strategy>` | spring, jpa, jpa-snake or micronaut (default: detected) |
 | `--extractor <mode>` | auto, hibernate, eclipselink, openjpa, spring-data-jdbc, micronaut-data or annotations (default: auto) |
 | `--dialect <name>` | postgresql, cockroachdb, yugabytedb, mysql, mariadb, tidb, sqlserver, oracle, h2, hsqldb, derby, sqlite |
-| `--classpath <paths>` | Extra classpath; skips Maven/Gradle resolution |
+| `--classpath <paths>` | Extra classpath (`@<file>`: read from a file); skips Maven/Gradle resolution |
 | `--no-build` | Do not run Maven/Gradle; use compiled classes |
 | `--refresh` | Re-resolve dependencies even if cached |
 | `--database <name>` | Work on `migrax.databases.<name>` instead of the default database |
