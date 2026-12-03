@@ -61,6 +61,25 @@ class NamesTest {
         null, List.of(), List.of(key))));
   }
 
+  private static SchemaModel generated(String expression) {
+    return new SchemaModel(List.of(new SchemaModel.Table("person", List.of(
+        new SchemaModel.Column("full_name", "varchar", true, null, null, null, null, false,
+            false, null, "varchar", null, new SchemaModel.Generated(expression, true))),
+        null, List.of(), List.of())));
+  }
+
+  // A generated column's expression goes into a migration as it is (DHIS2's
+  // organisationunit.path, ou_path_join(patharray)).
+  @Test
+  void generatedExpressionsThatCouldEndTheStatementAreRefused() {
+    Names.check(generated("((first_name)::text || ' '::text) || (surname)::text"),
+        "the database");
+    Names.check(generated("concat(first_name, ';--')"), "the database");
+    UsageException error = assertThrows(UsageException.class, () -> Names.check(
+        generated("1); DROP TABLE person; --"), ".migrax/snapshot.json"));
+    assertTrue(error.getMessage().contains("generated expression"), error.getMessage());
+  }
+
   @Test
   void sqlPartsOfIndexesAndKeysThatCouldEndTheStatementAreRefused() {
     // Written as they are, these come from the database or the snapshot: what the database

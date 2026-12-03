@@ -8,10 +8,13 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
@@ -529,26 +532,74 @@ public class PostgresDialect extends AbstractDialect {
       return String.join(" ", parts);
     }
 
+    /** Sequences without an owning column ({@code pg_depend} 'a' or 'i'), from pg_sequence. */
+    @Override
+    public Map<String, SchemaModel.Sequence> standaloneSequences(Connection connection,
+                                                                 String schema) {
+      String namespace = schema == null ? "current_schema()" : "?";
+      Map<String, SchemaModel.Sequence> sequences = new LinkedHashMap<>();
+      for (String[] row : query(connection, "SELECT c.relname, s.seqstart, s.seqincrement "
+          + "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+          + "JOIN pg_sequence s ON s.seqrelid = c.oid WHERE c.relkind = 'S' AND n.nspname = "
+          + namespace + " AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = c.oid "
+          + "AND d.deptype IN ('a', 'i'))", schema)) {
+        sequences.put(row[0].toLowerCase(Locale.ROOT), new SchemaModel.Sequence(row[0],
+            Long.valueOf(row[1]), Long.valueOf(row[2])));
+      }
+      return sequences;
+    }
+
     /** The schema's own functions by {@code pg_get_functiondef}, those of extensions left out. */
     @Override
     public List<String> functionDefinitions(Connection connection, String schema,
                                             SchemaModel model) {
-      java.util.Set<String> names = calledNames(model);
-      if (names.isEmpty()) {
-        return List.of();
-      }
       String namespace = schema == null ? "current_schema()" : "?";
-      List<String> definitions = new java.util.ArrayList<>();
-      for (String name : names) {
-        for (String[] row : query(connection, "SELECT pg_get_functiondef(p.oid) FROM pg_proc p "
-            + "JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.proname = ? "
-            + "AND p.prokind = 'f' AND n.nspname = " + namespace + " AND NOT EXISTS (SELECT 1 "
-            + "FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e') ORDER BY p.oid",
-            name, schema)) {
-          definitions.add(row[0].strip());
+      String own = "FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+          + "WHERE p.prokind = 'f' AND n.nspname = " + namespace + " AND NOT EXISTS (SELECT 1 "
+          + "FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')";
+      // The schema's own function names, once; names in SQL text are matched in lower case, as
+      // PostgreSQL stores unquoted ones (OU_PATH_JOIN is ou_path_join).
+      Set<String> functions = new HashSet<>();
+      for (String[] row : query(connection, "SELECT DISTINCT p.proname " + own, schema)) {
+        functions.add(row[0]);
+      }
+      Deque<String> todo = new ArrayDeque<>();
+      Set<String> seen = new HashSet<>();
+      for (String name : calledNames(model)) {
+        String key = name.toLowerCase(Locale.ROOT);
+        if (functions.contains(key) && seen.add(key)) {
+          todo.add(key);
         }
       }
-      return definitions;
+      List<String> definitions = new ArrayList<>();
+      // The functions called, then the ones their bodies call, until no new one turns up.
+      while (!todo.isEmpty()) {
+        String name = todo.removeFirst();
+        for (String[] row : query(connection, "SELECT pg_get_functiondef(p.oid) " + own
+            + " AND p.proname = ? ORDER BY p.oid",
+            schema == null ? new String[] {name} : new String[] {schema, name})) {
+          String definition = row[0].strip();
+          definitions.add(definition);
+          for (String called : calledNames(definition)) {
+            String key = called.toLowerCase(Locale.ROOT);
+            if (functions.contains(key) && seen.add(key)) {
+              todo.addLast(key);
+            }
+          }
+        }
+      }
+      if (definitions.isEmpty()) {
+        return List.of();
+      }
+      // They come before the tables: a LANGUAGE sql function that reads one, or calls one
+      // created later, would otherwise fail (pg_dump does the same). The setting lasts for the
+      // session until the RESET; where DDL runs outside a transaction (YugabyteDB), a baseline
+      // that fails in between leaves it off on that connection, which only skips body checks.
+      List<String> statements = new ArrayList<>();
+      statements.add("SET check_function_bodies = false");
+      statements.addAll(definitions);
+      statements.add("RESET check_function_bodies");
+      return statements;
     }
 
     /** {@code attgenerated} names the generated columns: 's' stored, 'v' virtual (18+). */

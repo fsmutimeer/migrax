@@ -52,7 +52,7 @@ What it does:
   writes the current schema as a baseline migration named after the newest Flyway
   version, such as `B190__migrax_baseline.sql`, and records it as applied. A new database runs
   that file instead of the Flyway files, so it gets the tables (and the sequences the entities
-  use) as the database has them, including what the files changed in them, generated columns
+  use and the ones column defaults take values from) as the database has them, including what the files changed in them, generated columns
   included, with the functions of your schema that they and the column defaults call. Rows and
   other objects the files add (views, other functions, triggers, other sequences) are not in
   it: the import names those files, so you can put what a new database needs in a migration of
