@@ -21,6 +21,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -255,7 +256,53 @@ public final class Importer {
     if (listedName(connection, "flyway_schema_history") != null) {
       return "flyway";
     }
-    return listedName(connection, "databasechangelog") != null ? "liquibase" : null;
+    return liquibaseHistory(connection, null) != null ? "liquibase" : null;
+  }
+
+  /**
+   * Liquibase's history table as the database lists it: the one named (--table), else
+   * DATABASECHANGELOG, else a table with its columns under another name (OpenMRS renames it
+   * liquibasechangelog); null when there is none.
+   */
+  static String liquibaseHistory(Connection connection, String requested) {
+    if (requested != null && !requested.isBlank()) {
+      String listed = listedName(connection, requested.trim());
+      return listed != null ? listed : requested.trim();
+    }
+    String listed = listedName(connection, "databasechangelog");
+    if (listed != null) {
+      return listed;
+    }
+    try {
+      java.sql.DatabaseMetaData metadata = connection.getMetaData();
+      java.util.Set<String> tables = new java.util.HashSet<>();
+      try (ResultSet result = metadata.getTables(connection.getCatalog(), connection.getSchema(),
+          null, new String[] {"TABLE"})) {
+        while (result.next()) {
+          tables.add(result.getString("TABLE_NAME"));
+        }
+      }
+      // One call for the columns of every table, not one per table.
+      Map<String, java.util.Set<String>> columns = new java.util.TreeMap<>();
+      try (ResultSet result = metadata.getColumns(connection.getCatalog(),
+          connection.getSchema(), null, null)) {
+        while (result.next()) {
+          String table = result.getString("TABLE_NAME");
+          if (tables.contains(table)) {
+            columns.computeIfAbsent(table, name -> new java.util.HashSet<>())
+                .add(result.getString("COLUMN_NAME").toLowerCase(Locale.ROOT));
+          }
+        }
+      }
+      for (Map.Entry<String, java.util.Set<String>> table : columns.entrySet()) {
+        if (DatabaseSchemaReader.isLiquibaseHistory(table.getValue())) {
+          return table.getKey();
+        }
+      }
+    } catch (SQLException | AbstractMethodError e) {
+      // No table list: only the usual name counts.
+    }
+    return null;
   }
 
   /**
@@ -316,10 +363,31 @@ public final class Importer {
   public static Report liquibase(Connection connection, Dialect dialect, Path folder,
                                  String baselineName, String schema, SchemaModel entities,
                                  java.util.Set<String> changelogTables) throws Exception {
-    int changeSets = count(connection, "databasechangelog");
+    return liquibase(connection, dialect, folder, baselineName, schema, entities,
+        changelogTables, null);
+  }
+
+  /**
+   * Like {@link #liquibase(Connection, Dialect, Path, String, String, SchemaModel,
+   * java.util.Set)}, with Liquibase's history table named.
+   *
+   * @param historyTable Liquibase's history table, or null for DATABASECHANGELOG or a table
+   *     with its columns
+   * @since 0.20.1
+   */
+  public static Report liquibase(Connection connection, Dialect dialect, Path folder,
+                                 String baselineName, String schema, SchemaModel entities,
+                                 java.util.Set<String> changelogTables, String historyTable)
+      throws Exception {
+    String history = liquibaseHistory(connection, historyTable);
+    int changeSets = history == null ? -1 : count(connection, history);
     if (changeSets < 0) {
-      throw new IllegalStateException("No DATABASECHANGELOG table found; this database does "
-          + "not look like it is managed by Liquibase.");
+      throw new IllegalStateException(historyTable != null && !historyTable.isBlank()
+          ? "No table " + historyTable + " found. Check --table, and --schema when the "
+              + "history is in another schema."
+          : "No DATABASECHANGELOG table found; this database does not look like it is managed "
+              + "by Liquibase. If Liquibase's tables have other names, name the history table "
+              + "with --table.");
     }
     Path file = baselineFile(folder, baselineName);
     SchemaModel current = writeBaseline(connection, dialect, file, schema, entities,
@@ -327,10 +395,13 @@ public final class Importer {
             + " change sets).");
     int recorded = new MigrationRunner().markApplied(connection, List.of(Migration.load(file)));
     List<String> notes = new ArrayList<>();
+    if (!history.equalsIgnoreCase("databasechangelog")) {
+      notes.add("Read Liquibase's history table " + history + ".");
+    }
     notes.add("Wrote " + file.getFileName() + " with " + current.tables().size()
         + " table(s) from the current schema.");
     java.util.Set<String> named = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
-    named.addAll(filledTables(connection));
+    named.addAll(filledTables(connection, history));
     named.addAll(changelogTables);
     List<String> filled = named.stream().filter(table -> hasRows(connection, table)).toList();
     if (!filled.isEmpty()) {
@@ -426,10 +497,10 @@ public final class Importer {
    * The tables Liquibase put rows into, read from the change set descriptions; empty when the
    * table can't be read. Rows that a change set wrote in plain SQL are not described there.
    */
-  static List<String> filledTables(Connection connection) {
-    String listed = listedName(connection, "databasechangelog");
+  static List<String> filledTables(Connection connection, String history) {
+    String listed = listedName(connection, history);
     List<String> spellings = listed != null ? List.of(listed, "\"" + listed + "\"")
-        : List.of("databasechangelog", "DATABASECHANGELOG", "\"databasechangelog\"");
+        : List.of(history, history.toUpperCase(Locale.ROOT), "\"" + history + "\"");
     for (String name : spellings) {
       java.util.Set<String> tables = new java.util.TreeSet<>();
       try (Statement statement = connection.createStatement();
@@ -461,6 +532,11 @@ public final class Importer {
       return false;
     }
     String listed = listedName(connection, table);
+    if (listed == null && !table.contains(".") && listsTables(connection)) {
+      // Not in the schema (a later change set dropped it): a query would only fail, and the
+      // MariaDB driver logs every failed one (OpenMRS's active_list_type).
+      return false;
+    }
     List<String> spellings = listed != null ? List.of(listed, "\"" + listed + "\"")
         : List.of(table, table.toUpperCase(Locale.ROOT), table.toLowerCase(Locale.ROOT));
     for (String name : spellings) {
@@ -491,6 +567,16 @@ public final class Importer {
       }
     }
     return -1;
+  }
+
+  /** Whether the database lists the tables of the connection's schema. */
+  private static boolean listsTables(Connection connection) {
+    try (ResultSet tables = connection.getMetaData().getTables(connection.getCatalog(),
+        connection.getSchema(), null, new String[] {"TABLE"})) {
+      return tables.next();
+    } catch (SQLException | AbstractMethodError e) {
+      return false;
+    }
   }
 
   /** The table's name as the database lists it in the connection's schema, or null. */

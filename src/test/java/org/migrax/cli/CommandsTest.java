@@ -14,6 +14,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.util.Locale;
 import java.util.stream.Stream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -945,6 +946,70 @@ class CommandsTest {
   }
 
   @Test
+  void theFirstGenerateStopsWhenTheNamingMissesTheDatabasesTables() throws Exception {
+    // Found on Shopizer: the entity tables are there under another spelling, so the guessed
+    // naming would build a second set of tables.
+    setUp();
+    execute("CREATE TABLE \"SampleEntity\" (\"id\" BIGINT PRIMARY KEY)");
+    Result generate = cli("generate", "--no-input");
+    assertEquals(ExitCode.ERROR, generate.code(), generate.all());
+    assertTrue(generate.all().contains("MXE121"), generate.all());
+    assertTrue(generate.all().contains("migrax.naming=jpa"), generate.all());
+    assertFalse(Files.exists(migrations().resolve("0001_initial.sql")));
+
+    // A naming that is set is taken as it is.
+    Result chosen = cli("plan", "--naming", "spring");
+    assertFalse(chosen.all().contains("MXE121"), chosen.all());
+  }
+
+  @Test
+  void importLiquibaseReadsTheHistoryTableItIsGiven() throws Exception {
+    setUp();
+    existingDatabaseWithoutMigrations();
+    execute("CREATE TABLE app_changes (ID VARCHAR(255), AUTHOR VARCHAR(255))");
+    execute("INSERT INTO app_changes VALUES ('1', 'team')");
+
+    Result missing = cli("import", "liquibase", "--table", "no_such_table");
+    assertEquals(ExitCode.ERROR, missing.code(), missing.all());
+    assertTrue(missing.all().contains("Check --table"), missing.all());
+
+    Result imported = cli("import", "liquibase", "--table", "app_changes");
+    assertEquals(0, imported.code(), imported.all());
+    assertTrue(imported.out().toLowerCase(Locale.ROOT)
+        .contains("liquibase's history table app_changes"), imported.out());
+  }
+
+  @Test
+  void doctorGivesNoSnapshotNamingWarningWithoutASnapshot() throws Exception {
+    setUp();
+    Result doctor = cli("doctor", "--naming", "jpa");
+    assertFalse(doctor.all().contains("The snapshot was made with"), doctor.all());
+  }
+
+  @Test
+  void driftLeavesOutATableThatAHandWrittenMigrationCreated() throws Exception {
+    // Found on Apereo CAS: Spring Integration's INT_LOCK, which no entity maps.
+    setUp();
+    generateAndMigrate();
+    Files.writeString(migrations().resolve("0002_lock_table.sql"), """
+        -- Spring Integration's lock table
+        CREATE TABLE INT_LOCK (LOCK_KEY CHAR(36) NOT NULL, REGION VARCHAR(100) NOT NULL,
+          CONSTRAINT INT_LOCK_PK PRIMARY KEY (LOCK_KEY, REGION));
+        """);
+    assertEquals(0, cli("migrate").code());
+
+    Result drift = cli("drift");
+    assertEquals(0, drift.code(), drift.all());
+    assertTrue(drift.out().contains("Left out 1 table(s) that migrations create and no entity "
+        + "maps"), drift.out());
+
+    execute("CREATE TABLE made_by_hand (id INT)");
+    Result manual = cli("drift");
+    assertEquals(2, manual.code(), manual.all());
+    assertTrue(manual.out().toLowerCase(Locale.ROOT).contains("made_by_hand"), manual.out());
+  }
+
+  @Test
   void driftReportsManualChanges() throws Exception {
     setUp();
     generateAndMigrate();
@@ -1250,6 +1315,37 @@ class CommandsTest {
         "the imported baseline already builds an empty database");
     Result verify = cli("verify");
     assertEquals(0, verify.code(), verify.all());
+  }
+
+  @Test
+  void aLiquibaseImportWithoutReadableEntitiesAndARenamedHistoryStillWritesTheBaseline()
+      throws Exception {
+    // Found on OpenMRS: its hbm.xml entities could not be read, and it renames Liquibase's
+    // tables to liquibasechangelog and liquibasechangeloglock.
+    setUp();
+    existingDatabaseWithoutMigrations();
+    execute("CREATE TABLE liquibasechangelog (ID VARCHAR(255), AUTHOR VARCHAR(255), "
+        + "FILENAME VARCHAR(255), DATEEXECUTED TIMESTAMP, ORDEREXECUTED INT, MD5SUM VARCHAR(35))");
+    execute("INSERT INTO liquibasechangelog VALUES ('1', 'team', 'a.xml', NULL, 1, NULL)");
+    execute("CREATE TABLE liquibasechangeloglock (ID INT, LOCKED BOOLEAN, LOCKGRANTED TIMESTAMP, "
+        + "LOCKEDBY VARCHAR(255))");
+    Path settings = project.resolve("src/main/resources/application.properties");
+    Files.writeString(settings, Files.readString(settings)
+        + "\nmigrax.extractor=no-such-reader\n");
+
+    Result imported = cli("import", "liquibase");
+    assertEquals(0, imported.code(), imported.all());
+    assertTrue(imported.all().contains("Could not read the entities, so no snapshot is saved"),
+        imported.all());
+    assertTrue(imported.out().toLowerCase(Locale.ROOT)
+        .contains("liquibase's history table liquibasechangelog"),
+        imported.out());
+    assertTrue(imported.out().contains("Wrote 0001_liquibase_baseline.sql with 1 table(s)"),
+        imported.out());
+    String baseline = Files.readString(migrations().resolve("0001_liquibase_baseline.sql"));
+    assertTrue(baseline.contains("CREATE TABLE sample_entity"), baseline);
+    assertFalse(baseline.toLowerCase(Locale.ROOT).contains("liquibasechangelog"), baseline);
+    assertFalse(Files.exists(project.resolve(".migrax/snapshot.json")));
   }
 
   @Test

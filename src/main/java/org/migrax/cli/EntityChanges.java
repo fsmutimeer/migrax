@@ -62,6 +62,10 @@ record EntityChanges(SchemaModel previous, SchemaModel current, List<Operation> 
     }
     Names.check(previous, hasSnapshot ? project.display(project.snapshot()) : "the database");
     current = DatabaseBaseline.align(current, previous, dialect);
+    if (!hasSnapshot && useDatabaseBaseline && project.schemaFile() == null
+        && !project.namingConfigured()) {
+      NamingCheck.check(current, previous, project.naming());
+    }
     if (project.schemaFile() != null) {
       current = SchemaFile.withNamesFrom(current, previous);
     }

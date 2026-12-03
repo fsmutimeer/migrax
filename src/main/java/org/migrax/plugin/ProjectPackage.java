@@ -10,6 +10,8 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Finds a project's entity package.
@@ -21,7 +23,8 @@ public final class ProjectPackage {
 
   /**
    * The package that holds the entities: {@code -Dmigrax.package}, {@code MIGRAX_PACKAGE},
-   * {@code migrax.package} in the application config, then the Maven groupId or Gradle group.
+   * {@code migrax.package} in the application config, then the Maven groupId or Gradle group
+   * when the {@code @Entity} classes in the sources are in it, otherwise their common package.
    *
    * @param root the project folder (with pom.xml or build.gradle)
    * @return the package, or null when nothing names one
@@ -41,6 +44,27 @@ public final class ProjectPackage {
     if (configured != null && !configured.isBlank()) {
       return configured.trim();
     }
+    String group = buildGroup(root);
+    List<String> found = sourceEntityPackages(root);
+    if (found.isEmpty() || group != null && found.stream().allMatch(name -> within(name, group))) {
+      return group;
+    }
+    // The group is no package of the entities (Shopizer: com.shopizer, entities in
+    // com.salesmanager.core.model; OpenMRS's api module: org.openmrs.api, entities in
+    // org.openmrs), or the build has none (Gradle without group): the entities' own package.
+    String common = commonPackage(found);
+    // At least two parts: "com" alone would read every com.* class of every dependency.
+    if (common == null || !common.contains(".")) {
+      return group;
+    }
+    org.migrax.util.Log.infoOnce("entity package " + root, "Entity package: {}, where the "
+        + "entities are{}. Set migrax.package to choose another.", common,
+        group == null ? "" : " (the build's group is " + group + ")");
+    return common;
+  }
+
+  /** The Maven groupId or the Gradle group, or null. */
+  private static String buildGroup(Path root) throws Exception {
     Path pom = root.resolve("pom.xml");
     if (Files.isRegularFile(pom)) {
       return mavenGroupId(pom);
@@ -57,6 +81,62 @@ public final class ProjectPackage {
       }
     }
     return null;
+  }
+
+  private static final Pattern PACKAGE = Pattern.compile("(?m)^\\s*package\\s+([\\w.]+)");
+  private static final Pattern ENTITY =
+      Pattern.compile("@(?:(?:javax|jakarta)\\.persistence\\.)?Entity\\b");
+  private static final Pattern PERSISTENCE = Pattern.compile("(?:javax|jakarta)\\.persistence\\.");
+
+  /**
+   * The packages of the JPA entities in the project's own sources (src/main/java and
+   * src/main/kotlin), sorted. Read from the sources, so it works before the first compile.
+   */
+  static List<String> sourceEntityPackages(Path root) throws IOException {
+    java.util.Set<String> packages = new java.util.TreeSet<>();
+    for (String folder : List.of("src/main/java", "src/main/kotlin")) {
+      Path sources = root.resolve(folder);
+      if (!Files.isDirectory(sources)) {
+        continue;
+      }
+      List<Path> files;
+      try (var walk = Files.walk(sources)) {
+        files = walk.filter(file -> file.toString().endsWith(".java")
+            || file.toString().endsWith(".kt")).toList();
+      }
+      for (Path file : files) {
+        String text;
+        try {
+          text = Files.readString(file);
+        } catch (IOException | java.io.UncheckedIOException e) {
+          continue; // Not UTF-8: not worth failing the guess for.
+        }
+        Matcher name = PACKAGE.matcher(text);
+        if (ENTITY.matcher(text).find() && PERSISTENCE.matcher(text).find() && name.find()) {
+          packages.add(name.group(1));
+        }
+      }
+    }
+    return List.copyOf(packages);
+  }
+
+  private static boolean within(String name, String parent) {
+    return name.equals(parent) || name.startsWith(parent + ".");
+  }
+
+  /** The longest package that holds all of them; null when they share none. */
+  static String commonPackage(List<String> packages) {
+    String[] common = packages.get(0).split("\\.");
+    int length = common.length;
+    for (String name : packages) {
+      String[] parts = name.split("\\.");
+      int same = 0;
+      while (same < Math.min(length, parts.length) && parts[same].equals(common[same])) {
+        same++;
+      }
+      length = same;
+    }
+    return length == 0 ? null : String.join(".", java.util.Arrays.copyOf(common, length));
   }
 
   private static String mavenGroupId(Path pom) throws Exception {

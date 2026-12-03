@@ -30,6 +30,13 @@ schema**, and the rollback scripts are tested.
 Tested patch versions: 4.0.1, 4.1.12, 4.2.21, 4.3.11, 5.0.12, 5.1.17, 5.2.18, 5.3.36, 5.4.33, 5.5.9, 5.6.15, 6.0.2, 6.1.7,
 6.2.52, 6.3.2, 6.4.10, 6.5.3, 6.6.58, 7.0.10, 7.1.36, 7.2.25, 7.3.13 and 7.4.17.
 
+Entities mapped in `hbm.xml` files are read too: the `<mapping resource>` and
+`<mapping class>` entries of the project's `hibernate.cfg.xml`, and every `*.hbm.xml` file under
+the entity package, next to the annotated entities. The `<property>` settings of
+`hibernate.cfg.xml` apply where the application's config has none. Settings an application
+loads in its own way (from a file of its own) go into `migrax.properties`, for example
+`hibernate.integration.envers.enabled=false` when Envers is off.
+
 !!! note "Hibernate 5.0 to 5.2 need JAXB"
 
     These versions use JAXB, which Java 11 and newer no longer include. Migrax runs on Java 17,

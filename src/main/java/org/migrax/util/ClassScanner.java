@@ -40,7 +40,8 @@ public final class ClassScanner {
   /**
    * Returns the classes under {@code basePackage} that match {@code filter}, sorted by name.
    * {@code basePackage} may list several packages separated by commas; a package after
-   * {@code !} is left out with its sub-packages ({@code com.shop,!com.shop.billing}).
+   * {@code !} is left out with its sub-packages ({@code com.shop,!com.shop.billing}), and a
+   * class after {@code !} is left out itself ({@code com.shop,!com.shop.LegacyOrder}).
    *
    * @throws IllegalStateException if a class cannot be loaded, naming the class and its source,
    *     so a missing dependency never silently drops a class
@@ -70,13 +71,15 @@ public final class ClassScanner {
     for (String part : basePackage.split(",")) {
       String name = part.trim();
       if (name.startsWith("!")) {
-        excluded.add(name.substring(1).trim() + ".");
+        excluded.add(name.substring(1).trim());
       } else if (!name.isEmpty()) {
         included.add(name);
       }
     }
-    Predicate<Class<?>> kept = candidate -> excluded.stream()
-        .noneMatch(candidate.getName()::startsWith) && filter.test(candidate);
+    // A package with everything in it, or one class.
+    Predicate<Class<?>> kept = candidate -> excluded.stream().noneMatch(left ->
+        candidate.getName().equals(left) || candidate.getName().startsWith(left + "."))
+        && filter.test(candidate);
     Set<Class<?>> found = new LinkedHashSet<>();
     for (String name : included) {
       scan(loader, name, kept, found, skipUnmapped);

@@ -253,9 +253,14 @@ final class VerifyCommand implements Command {
     }
   }
 
-  /** Whether the project maps entities in XML: orm.xml, or a mapping-file in persistence.xml. */
+  /**
+   * Whether the project maps entities in XML: orm.xml, a mapping-file in persistence.xml, or
+   * hibernate.cfg.xml.
+   */
   private static boolean hasMappingFile(ClassLoader loader) {
-    if (loader.getResource("META-INF/orm.xml") != null) {
+    // hibernate.cfg.xml lists hbm.xml mapping files (OpenMRS).
+    if (loader.getResource("META-INF/orm.xml") != null
+        || loader.getResource("hibernate.cfg.xml") != null) {
       return true;
     }
     java.net.URL persistence = loader.getResource("META-INF/persistence.xml");

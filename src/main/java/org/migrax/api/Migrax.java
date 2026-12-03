@@ -334,7 +334,9 @@ public final class Migrax {
       String product = connection.getMetaData().getDatabaseProductName();
       Dialect dialect = Dialects.forConnection(connection).orElseThrow(() ->
           new IllegalStateException("Migrax does not support this database: " + product));
-      ModelExtractor.Result expected = ModelExtractor.extract(loader, basePackage,
+      ModelExtractor.Result expected = ModelExtractor.extract(loader,
+          ModelExtractor.withoutEntities(basePackage,
+              ProjectDatabaseConfig.migraxSetting(config, "exclude-entities")),
           namingStrategy, dialect, readerSettings, ModelExtractor.Mode.AUTO);
       for (String schema : schemasOrDefault()) {
         use(connection, schema);
@@ -507,18 +509,9 @@ public final class Migrax {
   }
 
   private List<Migration> load(Builder builder) throws Exception {
-    List<String> classpath = new ArrayList<>();
-    List<Path> folders = new ArrayList<>();
-    for (String location : locations) {
-      if (folder(location) != null) {
-        folders.add(folder(location));
-      } else {
-        classpath.add(location);
-      }
-    }
     Map<String, Migration> byVersion = new LinkedHashMap<>();
-    List<Migration> found = new ArrayList<>(ClasspathMigrations.load(loader, classpath));
-    found.addAll(Migration.load(MigrationLoader.sqlFiles(folders)));
+    List<Migration> found = new ArrayList<>(ClasspathMigrations.loadLocations(loader,
+        locations));
     for (Map.Entry<String, String> sql : builder.sql.entrySet()) {
       found.add(Migration.ofSql(sql.getKey(), sql.getValue()));
     }

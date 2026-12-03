@@ -94,6 +94,10 @@ The baseline has no rows. When Liquibase's changes filled tables (`loadData`, `i
 import names them; a new database needs those rows from a migration of its own (see
 [Limitations](../reference/limitations.md#reading-an-existing-database)).
 
+When Liquibase's tables have other names (its `databaseChangeLogTableName` setting), the import
+finds the history table by its columns and says which one it read; `--table` names it. Both
+tables stay out of the baseline.
+
 ## From a database without a migration tool
 
 A database made by hand, by the application's own SQL scripts, or by Hibernate's schema
@@ -152,7 +156,7 @@ that. When Flyway files are still waiting to run, the import saves no snapshot y
    that a parent POM or a shared build script adds is not in the list: check those by hand.
    A forgotten dependency keeps the old tool migrating at startup next to Migrax.
 2. Run `migrax generate`. It writes only what the database lacks; usually it finds nothing.
-   When a Flyway import could not read the entities (it says so), it saved no snapshot, and
+   When the import could not read the entities (it says so), it saved no snapshot, and
    the first `generate` makes the database match the entities instead: review it for drops of
    what the database has in its own way, or fix the problem and run the import again.
 3. Run `migrax verify` to check that the migrations build the schema your entities expect.

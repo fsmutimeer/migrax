@@ -193,6 +193,12 @@ public final class H2Dialect extends AbstractDialect {
         return true;
       }
 
+      /** Even when the primary key already starts with the key's columns. */
+      @Override
+      public boolean indexesCoveredForeignKeys() {
+        return true;
+      }
+
       /**
        * CONSTRAINT_B, PRIMARY_KEY_8, CONSTRAINT_INDEX_9 and the like; past a few per table H2
        * adds a number (CONSTRAINT_3A36D885_0).

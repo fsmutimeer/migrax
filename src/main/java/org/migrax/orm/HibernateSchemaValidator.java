@@ -7,7 +7,6 @@ import java.util.List;
 import java.util.Map;
 
 import org.hibernate.SessionFactory;
-import org.hibernate.boot.MetadataSources;
 import org.hibernate.boot.registry.StandardServiceRegistry;
 import org.hibernate.boot.registry.StandardServiceRegistryBuilder;
 
@@ -24,9 +23,8 @@ public final class HibernateSchemaValidator {
                          String password) {
     StandardServiceRegistry registry = registry(settings, naming, dialect, url, user, password);
     try {
-      MetadataSources sources = new MetadataSources(registry);
-      classes.forEach(sources::addAnnotatedClass);
-      org.hibernate.boot.Metadata metadata = sources.buildMetadata();
+      org.hibernate.boot.Metadata metadata =
+          HibernateSchemaReader.sources(registry, classes, settings).buildMetadata();
       try (SessionFactory ignored = metadata.buildSessionFactory()) {
         return null;
       } catch (RuntimeException startup) {
@@ -39,9 +37,8 @@ public final class HibernateSchemaValidator {
         // failed start closed this one.
         StandardServiceRegistry fresh = registry(settings, naming, dialect, url, user, password);
         try {
-          MetadataSources again = new MetadataSources(fresh);
-          classes.forEach(again::addAnnotatedClass);
-          validateWithTool(again.buildMetadata(), fresh);
+          validateWithTool(
+              HibernateSchemaReader.sources(fresh, classes, settings).buildMetadata(), fresh);
         } finally {
           StandardServiceRegistryBuilder.destroy(fresh);
         }

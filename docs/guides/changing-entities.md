@@ -134,6 +134,18 @@ name the entity's join and collection tables too, and a sequence only that entit
 A table that is already in `.migrax/snapshot.json` is dropped by the next `generate` once you
 list it, like any table whose entity is gone.
 
+### Several entities on one table
+
+Some applications map the same table with several entity classes and use one of them at a
+time, for example one per database. Migrax then warns: Hibernate reads one table with the
+columns of the first entity, so a column another entity defines differently is lost. Name the
+entities the application doesn't use in `migrax.exclude-entities` (or
+`MIGRAX_EXCLUDE_ENTITIES`), with their full class names, separated by commas:
+
+```properties title="migrax.properties"
+migrax.exclude-entities=org.example.ticket.GenericTicket,org.example.ticket.MySqlTicket
+```
+
 ## Drops and narrowing changes
 
 Dropping a table or column, or making a column smaller, deletes data. Migrax refuses until you

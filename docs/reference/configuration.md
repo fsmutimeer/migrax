@@ -52,7 +52,7 @@ in values are resolved from the environment.
 | Drift check at startup | `migrax.drift.check` in the startup integrations | `off`; `warn` logs, `fail` stops the start ([details](../guides/production-safety.md#drift-at-startup)) |
 | JDBC drivers without a project | `--classpath`, `MIGRAX_DRIVERS` (a folder of jars) | the `drivers` folder of the installation, if present |
 | Never allow `clean` | `MIGRAX_CLEAN_DISABLED=true` | allowed |
-| Entity package | `--package`, `MIGRAX_PACKAGE`, `migrax.package` | Maven `groupId` or Gradle `group` |
+| Entity package | `--package`, `MIGRAX_PACKAGE`, `migrax.package` | Maven `groupId` or Gradle `group`; the package of the `@Entity` classes in the sources when the group holds none of them or the build has none |
 | Migration folders | `--locations`, `MIGRAX_LOCATIONS`, `migrax.locations` (comma-separated) | `classpath:db/migration` |
 | Naming strategy | `--naming`, `MIGRAX_NAMING`, `migrax.naming` | recorded in the snapshot, else detected ([details](naming.md)) |
 | Entity reader | `--extractor`, `MIGRAX_EXTRACTOR`, `migrax.extractor` | `auto` |
@@ -61,6 +61,7 @@ in values are resolved from the environment.
 | Docker image for that throwaway database | `MIGRAX_SCRATCH_IMAGE`, `migrax.scratch-image` | as for `verify` |
 | Check constraints for enum columns | `MIGRAX_ENUM_CHECKS`, `migrax.enum-checks` (`true` / `false`) | `false` ([details](../guides/changing-entities.md#enum-columns)) |
 | Tables an entity maps that Migrax leaves out (comma-separated) | `MIGRAX_EXCLUDE_TABLES`, `migrax.exclude-tables` | none ([details](../guides/changing-entities.md#tables-that-should-not-exist)) |
+| Entity classes Migrax leaves out, full class names (comma-separated) | `MIGRAX_EXCLUDE_ENTITIES`, `migrax.exclude-entities` | none ([details](../guides/changing-entities.md#several-entities-on-one-table)) |
 | Compile edited Java files without Maven or Gradle | `MIGRAX_QUICK_COMPILE`, `-Dmigrax.quick-compile` (`true` / `false`) | `true` ([details](#the-migrax-folder)) |
 | SQL dialect | `--dialect` | from the database URL |
 | Java migration package | `--java-package`, `migrax.java-package` | `db.migration` |

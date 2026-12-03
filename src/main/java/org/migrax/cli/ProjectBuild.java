@@ -313,6 +313,13 @@ final class ProjectBuild {
     command.add("--console=plain");
     command.add("-I");
     command.add(fromRoot(initScript));
+    // The init script reaches into projects in ways the configuration cache and Isolated
+    // Projects refuse; builds that turn them on in gradle.properties (Apereo CAS) failed.
+    // For this run only; older Gradle versions ignore the properties they don't know.
+    command.add("-Dorg.gradle.unsafe.isolated-projects=false");
+    command.add("-Dorg.gradle.isolated-projects=false");
+    command.add("-Dorg.gradle.unsafe.configuration-cache=false");
+    command.add("-Dorg.gradle.configuration-cache=false");
     command.add("-Dmigrax.output=" + fromRoot(classpathFile));
     if (compile) {
       command.add("classes");

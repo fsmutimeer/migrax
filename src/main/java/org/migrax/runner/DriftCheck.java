@@ -6,6 +6,7 @@ import org.migrax.model.SchemaModel;
 import org.migrax.plugin.DatabaseSchemaReader;
 import org.migrax.util.Json;
 import org.migrax.util.Log;
+import org.migrax.verify.MigrationTables;
 import org.migrax.verify.SchemaComparator;
 
 import java.io.InputStream;
@@ -51,6 +52,30 @@ final class DriftCheck {
         ? "META-INF/migrax/snapshot.json" : "META-INF/migrax/" + database + "/snapshot.json";
   }
 
+  /**
+   * The tables the application's SQL migrations create that no entity maps; empty when the
+   * migrations can't be read here (an integration that finds them in its own way).
+   */
+  private static java.util.Set<String> createdByMigrations(Map<String, String> settings,
+                                                           ClassLoader loader,
+                                                           Prefixes prefixes) {
+    String setting = settings.get("migrax.locations");
+    List<String> locations = new ArrayList<>();
+    for (String location : (setting == null || setting.isBlank() ? "db/migration" : setting)
+        .split(",")) {
+      if (!location.isBlank()) {
+        locations.add(location.trim());
+      }
+    }
+    try {
+      return MigrationTables.created(ClasspathMigrations.loadLocations(loader, locations));
+    } catch (Exception e) {
+      Log.debug("{}could not read the migrations for the drift check: {}", prefixes.log(),
+          e.toString());
+      return java.util.Set.of();
+    }
+  }
+
   static List<SchemaComparator.Difference> check(
       DataSource dataSource, Map<String, String> settings, ClassLoader loader, String database,
       java.util.concurrent.Callable<StartupMigrations.Status> statusOf) throws Exception {
@@ -79,6 +104,7 @@ final class DriftCheck {
     }
     SchemaModel expected = Json.parse(snapshot);
     List<List<String>> known = Json.knownDifferences(snapshot);
+    java.util.Set<String> created = createdByMigrations(settings, loader, prefixes);
     List<SchemaComparator.Difference> differences = new ArrayList<>();
     try (Connection connection = dataSource.getConnection()) {
       String dialect = Json.dialect(snapshot);
@@ -86,9 +112,9 @@ final class DriftCheck {
         dialect = Dialects.forConnection(connection).map(Dialect::id).orElse(null);
       }
       for (String schema : schemas(settings)) {
-        for (SchemaComparator.Difference difference : SchemaComparator.withoutKnown(
-            SchemaComparator.compare(expected, DatabaseSchemaReader.read(connection, schema),
-                dialect), known)) {
+        for (SchemaComparator.Difference difference : MigrationTables.without(
+            SchemaComparator.withoutKnown(SchemaComparator.compare(expected,
+                DatabaseSchemaReader.read(connection, schema), dialect), known), created)) {
           differences.add(schema == null ? difference : new SchemaComparator.Difference(
               difference.kind(), schema + "." + difference.object(), difference.detail()));
         }

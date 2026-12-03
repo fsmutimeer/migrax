@@ -198,6 +198,12 @@ public final class HsqldbDialect extends AbstractDialect {
         return true;
       }
 
+      /** Even when the primary key or another index covers the key's columns. */
+      @Override
+      public boolean indexesCoveredForeignKeys() {
+        return true;
+      }
+
       /** SYS_PK_10092, SYS_FK_10093, SYS_CT_10094, SYS_IDX_SYS_FK_10093_10097 and the like. */
       @Override
       public boolean generatedName(String name) {

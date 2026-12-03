@@ -11,6 +11,7 @@ import org.migrax.plugin.DatabaseSchemaReader;
 import org.migrax.plugin.RuntimeJdbc;
 import org.migrax.runner.Migration;
 import org.migrax.runner.MigrationRunner;
+import org.migrax.verify.MigrationTables;
 import org.migrax.verify.SchemaComparator;
 
 import java.io.PrintStream;
@@ -136,9 +137,10 @@ final class ReportCommand implements Command {
         }
         SchemaModel live = DatabaseSchemaReader.read(connection);
         if (Files.exists(project.snapshot())) {
-          drift = SchemaComparator.withoutKnown(SchemaComparator.compare(
-              SnapshotStore.load(project.snapshot()), live, dialect.id()),
-              SnapshotStore.knownDifferences(project.snapshot()));
+          drift = MigrationTables.without(SchemaComparator.withoutKnown(
+              SchemaComparator.compare(SnapshotStore.load(project.snapshot()), live,
+                  dialect.id()), SnapshotStore.knownDifferences(project.snapshot())),
+              MigrationTables.created(project.migrationsToRun(false)));
         }
         if (schema == null) {
           schema = live;

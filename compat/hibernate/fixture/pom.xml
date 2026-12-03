@@ -18,5 +18,13 @@
       <artifactId>h2</artifactId>
       <version>2.2.224</version>
     </dependency>
+    <!-- run.sh also reads the entities for PostgreSQL, as an application on it would have its
+         driver: Hibernate 6.0's PostgreSQL dialect can't load without org.postgresql.util.PGobject. -->
+    <dependency>
+      <groupId>org.postgresql</groupId>
+      <artifactId>postgresql</artifactId>
+      <version>42.7.13</version>
+      <scope>runtime</scope>
+    </dependency>
   </dependencies>
 </project>

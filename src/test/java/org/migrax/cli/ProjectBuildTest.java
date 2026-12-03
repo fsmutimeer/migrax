@@ -165,6 +165,12 @@ class ProjectBuildTest {
     // The init script finds the project from where Gradle started, also in a daemon.
     assertTrue(Files.readString(gradle.resolve(".migrax/migrax-classpath.gradle"))
         .contains("gradle.startParameter.currentDir"));
+    // Its run turns off what the init script can't work with (Apereo CAS turns them on).
+    for (String flag : List.of("-Dorg.gradle.unsafe.isolated-projects=false",
+        "-Dorg.gradle.configuration-cache=false",
+        "-Dorg.gradle.unsafe.configuration-cache=false")) {
+      assertTrue(arguments.contains(flag), arguments);
+    }
   }
 
   @Test

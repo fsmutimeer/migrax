@@ -569,11 +569,21 @@ public final class ProjectDatabaseConfig {
         "hibernate.ejb.naming_strategy");
     copy(config, settings, "spring.jpa.hibernate.naming_strategy",
         "hibernate.ejb.naming_strategy");
-    settings.keySet().removeIf(key -> key.startsWith("hibernate.connection.")
+    settings.keySet().removeIf(ProjectDatabaseConfig::notForReading);
+    return settings;
+  }
+
+  /**
+   * Whether a Hibernate or JPA setting stays away from reading the entities: connections, pools,
+   * schema export (which would change a database) and SQL logging.
+   *
+   * @since 0.20.1
+   */
+  public static boolean notForReading(String key) {
+    return key.startsWith("hibernate.connection.")
         || key.startsWith("jakarta.persistence.jdbc.") || key.startsWith("javax.persistence.jdbc.")
         || key.startsWith("hibernate.hbm2ddl") || key.contains("schema-generation")
-        || key.startsWith("hibernate.hikari") || key.equals("hibernate.show_sql"));
-    return settings;
+        || key.startsWith("hibernate.hikari") || key.equals("hibernate.show_sql");
   }
 
   private static void copy(Map<String, String> from, Map<String, String> to, String source,
@@ -621,13 +631,7 @@ public final class ProjectDatabaseConfig {
     if (explicit != null) {
       return org.migrax.model.NamingStrategy.parse(explicit);
     }
-    String physical = firstNonBlank(
-        resolve(config.get("spring.jpa.hibernate.naming.physical-strategy")),
-        resolve(config.get("spring.jpa.properties.hibernate.physical_naming_strategy")),
-        resolve(config.get("quarkus.hibernate-orm.physical-naming-strategy")),
-        resolve(config.get("quarkus.hibernate-orm.mapping.naming.physical-strategy")),
-        resolve(config.get("jpa.default.properties.hibernate.physical_naming_strategy")),
-        resolve(config.get("hibernate.physical_naming_strategy")));
+    String physical = physicalNaming(config);
     String implicit = firstNonBlank(
         resolve(config.get("spring.jpa.hibernate.naming.implicit-strategy")),
         resolve(config.get("spring.jpa.properties.hibernate.implicit_naming_strategy")),
@@ -655,6 +659,32 @@ public final class ProjectDatabaseConfig {
       springJoinTables = implicit.contains("SpringImplicitNamingStrategy");
     }
     return new org.migrax.model.NamingStrategy(springJoinTables, snakeCase, micronaut);
+  }
+
+  /**
+   * Whether the naming is set rather than guessed from the framework: {@code --naming},
+   * {@code -Dmigrax.naming}, {@code MIGRAX_NAMING}, {@code migrax.naming}, or a Hibernate naming
+   * strategy in the application config.
+   *
+   * @since 0.20.1
+   */
+  public static boolean namingConfigured(Path resourcesDirectory, String override)
+      throws IOException {
+    Map<String, String> config = loadConfig(resourcesDirectory);
+    return firstNonBlank(override, System.getProperty("migrax.naming"),
+        System.getenv("MIGRAX_NAMING"), resolve(config.get("migrax.naming")),
+        physicalNaming(config)) != null;
+  }
+
+  /** The Hibernate physical naming strategy the application config sets, or null. */
+  private static String physicalNaming(Map<String, String> config) {
+    return firstNonBlank(
+        resolve(config.get("spring.jpa.hibernate.naming.physical-strategy")),
+        resolve(config.get("spring.jpa.properties.hibernate.physical_naming_strategy")),
+        resolve(config.get("quarkus.hibernate-orm.physical-naming-strategy")),
+        resolve(config.get("quarkus.hibernate-orm.mapping.naming.physical-strategy")),
+        resolve(config.get("jpa.default.properties.hibernate.physical_naming_strategy")),
+        resolve(config.get("hibernate.physical_naming_strategy")));
   }
 
   /** Where this framework's database URL goes, for "not configured" hints. */

@@ -131,12 +131,43 @@ public final class DatabaseSchemaReader {
 
   /**
    * A migration history table kept under another name than the usual one (hawkBit's
-   * {@code schema_version}), told by its exact columns: like the usual one, it is no table of the
-   * application's.
+   * {@code schema_version}, OpenMRS's {@code liquibasechangelog}), told by its columns: like the
+   * usual one, it is no table of the application's.
    */
   private static boolean isRenamedHistoryTable(SchemaModel.Table table) {
-    return table.columns().size() == HISTORY_COLUMNS.size() && table.columns().stream()
-        .allMatch(c -> HISTORY_COLUMNS.contains(c.name().toLowerCase(java.util.Locale.ROOT)));
+    Set<String> columns = new java.util.HashSet<>();
+    table.columns().forEach(c -> columns.add(c.name().toLowerCase(java.util.Locale.ROOT)));
+    return columns.equals(HISTORY_COLUMNS) || isLiquibaseTable(columns);
+  }
+
+  /** Columns every Liquibase history table has. */
+  private static final Set<String> LIQUIBASE_CORE = Set.of("id", "author", "filename",
+      "dateexecuted", "orderexecuted");
+  /** Columns of Liquibase's history table, all versions. */
+  private static final Set<String> LIQUIBASE_COLUMNS = Set.of("id", "author", "filename",
+      "dateexecuted", "orderexecuted", "exectype", "md5sum", "description", "comments", "tag",
+      "liquibase", "contexts", "labels", "deployment_id");
+  /** Columns of Liquibase's lock table. */
+  private static final Set<String> LIQUIBASE_LOCK = Set.of("id", "locked", "lockgranted",
+      "lockedby");
+
+  /**
+   * Whether a table with these columns (lower case) is Liquibase's history or lock table, kept
+   * under another name than DATABASECHANGELOG (OpenMRS's liquibasechangelog).
+   *
+   * @since 0.20.1
+   */
+  private static boolean isLiquibaseTable(Set<String> columns) {
+    return columns.equals(LIQUIBASE_LOCK) || isLiquibaseHistory(columns);
+  }
+
+  /**
+   * Whether a table with these columns (lower case) is Liquibase's history table.
+   *
+   * @since 0.20.1
+   */
+  public static boolean isLiquibaseHistory(Set<String> columns) {
+    return columns.containsAll(LIQUIBASE_CORE) && LIQUIBASE_COLUMNS.containsAll(columns);
   }
 
   /**
@@ -566,10 +597,13 @@ public final class DatabaseSchemaReader {
     }
     List<SchemaModel.ForeignKey> foreignKeys =
         readForeignKeys(metadata, schemaCatalog, catalog, schema, table, asIs);
-    List<SchemaModel.Index> indexes = readIndexes(metadata, schemaCatalog, catalog, schema,
-        table, asIs, keptIndexes).stream()
+    List<SchemaModel.Index> read = readIndexes(metadata, schemaCatalog, catalog, schema,
+        table, asIs, keptIndexes);
+    boolean always = schemaCatalog.indexesCoveredForeignKeys();
+    List<SchemaModel.Index> indexes = read.stream()
         .filter(index -> !schemaCatalog.indexesForeignKeys()
-            || !backsForeignKey(index, foreignKeys))
+            || !backsForeignKey(index, foreignKeys, always ? null : primaryKey,
+                always ? List.of() : read))
         .toList();
     return new SchemaModel.Table(table, columns, primaryKey, indexes, foreignKeys);
   }
@@ -614,12 +648,42 @@ public final class DatabaseSchemaReader {
    * (otherwise the first generate, which compares with the database, would drop it). Only
    * asked where {@link SchemaCatalog#indexesForeignKeys()} says the database makes them.
    */
-  private static boolean backsForeignKey(SchemaModel.Index index,
-                                         List<SchemaModel.ForeignKey> foreignKeys) {
+  static boolean backsForeignKey(SchemaModel.Index index,
+                                 List<SchemaModel.ForeignKey> foreignKeys,
+                                 SchemaModel.PrimaryKey primaryKey,
+                                 List<SchemaModel.Index> indexes) {
     return !index.unique() && foreignKeys.stream().anyMatch(key ->
         key.columns().equals(index.columns()) && (key.name().equalsIgnoreCase(index.name())
             || index.name().toLowerCase(Locale.ROOT).matches(
-                Pattern.quote(key.name().toLowerCase(Locale.ROOT)) + "_index_[0-9a-f]+")));
+                Pattern.quote(key.name().toLowerCase(Locale.ROOT)) + "_index_[0-9a-f]+"))
+        && !covered(key.columns(), index, primaryKey, indexes));
+  }
+
+  /**
+   * Whether the primary key or another index starts with the columns: then the database made no
+   * index for the foreign key, so one named like it was created on purpose (OpenMRS's
+   * user_role_to_users on user_role, whose primary key is (user_id, role)).
+   */
+  private static boolean covered(List<String> columns, SchemaModel.Index index,
+                                 SchemaModel.PrimaryKey primaryKey,
+                                 List<SchemaModel.Index> indexes) {
+    if (primaryKey != null && startsWith(primaryKey.columns(), columns)) {
+      return true;
+    }
+    return indexes.stream().anyMatch(other -> other != index
+        && startsWith(other.columns(), columns));
+  }
+
+  private static boolean startsWith(List<String> columns, List<String> prefix) {
+    if (columns.size() < prefix.size()) {
+      return false;
+    }
+    for (int i = 0; i < prefix.size(); i++) {
+      if (!columns.get(i).equalsIgnoreCase(prefix.get(i))) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**

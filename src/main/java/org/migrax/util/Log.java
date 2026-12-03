@@ -54,6 +54,17 @@ public final class Log {
     }
   }
 
+  /**
+   * Like {@link #warnOnce}, for information.
+   *
+   * @since 0.20.1
+   */
+  public static void infoOnce(String key, String pattern, Object... args) {
+    if (WARNED.add("info " + key)) {
+      info(pattern, args);
+    }
+  }
+
   /** Returns a console sink; debug messages are printed only when {@code verbose} is true. */
   public static Sink console(PrintStream out, PrintStream err, boolean verbose) {
     return new Sink() {

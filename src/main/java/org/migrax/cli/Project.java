@@ -362,8 +362,9 @@ final class Project implements AutoCloseable {
    */
   String entityPackages() throws Exception {
     String name = packageName();
+    String excludedEntities = setting(null, "exclude-entities");
     if (database != null) {
-      return name;
+      return ModelExtractor.withoutEntities(name, excludedEntities);
     }
     Map<String, String> settings = config();
     StringBuilder packages = new StringBuilder(name);
@@ -373,13 +374,18 @@ final class Project implements AutoCloseable {
         packages.append(",!").append(own.trim());
       }
     }
-    return packages.toString();
+    return ModelExtractor.withoutEntities(packages.toString(), excludedEntities);
   }
 
   NamingStrategy naming() throws Exception {
     String recorded = SnapshotStore.naming(snapshot());
     return ProjectDatabaseConfig.namingStrategy(resources(), root, args.option("--naming"),
         recorded, recorded == null && Files.exists(snapshot()));
+  }
+
+  /** Whether the naming is set (option, setting, Hibernate config) rather than guessed. */
+  boolean namingConfigured() throws Exception {
+    return ProjectDatabaseConfig.namingConfigured(resources(), args.option("--naming"));
   }
 
   /** What the framework would use for a new project; differs from naming() after upgrades. */

@@ -322,6 +322,17 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
         + String.format(java.util.Locale.ROOT, "%08x", candidate.hashCode());
   }
 
+  /**
+   * The column that is the table's whole primary key, or null when the key has several columns
+   * or there is none. A unique constraint on it adds nothing.
+   *
+   * @since 0.20.1
+   */
+  public static String soleKeyColumn(Table table) {
+    return table.primaryKey() != null && table.primaryKey().columns().size() == 1
+        ? table.primaryKey().columns().get(0) : null;
+  }
+
   /** Stable name for a single-column unique constraint, at most 30 characters for Oracle. */
   public static String uniqueConstraintName(String tableName, String columnName) {
     tableName = plainName(tableName);

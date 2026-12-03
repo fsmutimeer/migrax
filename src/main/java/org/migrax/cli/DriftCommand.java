@@ -9,6 +9,7 @@ import org.migrax.model.SchemaModel;
 import org.migrax.plugin.DatabaseSchemaReader;
 import org.migrax.runner.MigrationRunner;
 import org.migrax.util.Log;
+import org.migrax.verify.MigrationTables;
 import org.migrax.verify.SchemaComparator;
 
 import java.io.PrintStream;
@@ -79,6 +80,7 @@ final class DriftCommand implements Command {
     List<SchemaComparator.Difference> differences;
     long pending;
     int known;
+    List<String> fromMigrations;
     try (Connection connection = project.connect()) {
       List<SchemaComparator.Difference> found = SchemaComparator.compare(expected,
           DatabaseSchemaReader.read(connection, args.option("--schema")), dialect.id());
@@ -86,6 +88,14 @@ final class DriftCommand implements Command {
       differences = args.flag("--entities") ? found : SchemaComparator.withoutKnown(found,
           SnapshotStore.knownDifferences(project.snapshot()));
       known = found.size() - differences.size();
+      // Tables a migration created that no entity maps (a library's table written by hand);
+      // compared with the entities, every difference is listed.
+      List<SchemaComparator.Difference> kept = args.flag("--entities") ? differences
+          : MigrationTables.without(differences,
+              MigrationTables.created(project.migrationsToRun(false)));
+      fromMigrations = differences.stream().filter(d -> !kept.contains(d))
+          .map(SchemaComparator.Difference::object).toList();
+      differences = kept;
       pending = context.migrationRunner().statusOf(connection, project.migrationsToRun(true))
           .stream().filter(r -> r.state() == MigrationRunner.State.PENDING).count();
     }
@@ -100,6 +110,11 @@ final class DriftCommand implements Command {
       if (known > 0) {
         out.println("Left out " + known + " difference(s) the database already had when Migrax "
             + "adopted it (" + project.display(project.snapshot()) + ").");
+      }
+      if (!fromMigrations.isEmpty()) {
+        out.println("Left out " + fromMigrations.size() + " table(s) that migrations create "
+            + "and no entity maps: " + Log.terminalText(String.join(", ", fromMigrations))
+            + ".");
       }
       if (differences.isEmpty()) {
         out.println("No drift: the database matches the " + against + ".");

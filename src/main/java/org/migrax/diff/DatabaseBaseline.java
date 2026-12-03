@@ -312,9 +312,13 @@ public final class DatabaseBaseline {
     }
   }
 
-  /** SQL type text with spacing, case and standard synonyms (numeric = decimal) evened out. */
-  private static String normalize(String type) {
+  /**
+   * SQL type text with spacing, case and standard synonyms (numeric = decimal, double precision
+   * = double) evened out.
+   */
+  static String normalize(String type) {
     return type.toLowerCase(java.util.Locale.ROOT).replace(" ", "")
-        .replace("numeric", "decimal").replace("charactervarying", "varchar");
+        .replace("numeric", "decimal").replace("charactervarying", "varchar")
+        .replace("doubleprecision", "double");
   }
 }

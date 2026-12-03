@@ -16,6 +16,7 @@ import org.migrax.runner.MigrationRunner;
 import org.migrax.runner.MigrationRunner.MigrationStatus;
 import org.migrax.runner.MigrationRunner.State;
 import org.migrax.util.Log;
+import org.migrax.verify.MigrationTables;
 import org.migrax.verify.SchemaComparator;
 
 import java.io.PrintStream;
@@ -257,8 +258,9 @@ final class EnvironmentsCommand implements Command {
     if (dialect == null) {
       return new Report(environment, true, null, rows, last, null, "unknown database");
     }
-    return new Report(environment, true, null, rows, last, SchemaComparator.compare(snapshot,
-        DatabaseSchemaReader.read(connection, null), dialect.id()), null);
+    return new Report(environment, true, null, rows, last, MigrationTables.without(
+        SchemaComparator.compare(snapshot, DatabaseSchemaReader.read(connection, null),
+            dialect.id()), MigrationTables.created(migrations)), null);
   }
 
   private static void print(PrintStream out, Project project, List<Migration> migrations,

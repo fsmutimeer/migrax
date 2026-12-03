@@ -104,9 +104,9 @@ final class ImportCommand implements Command {
     // Before connecting: reading the entities may rebuild the class loader the driver is in.
     Dialect dialect = strict ? project.dialect(false, out)
         : tolerant(() -> project.dialect(false, out));
-    SchemaModel entities = dialect == null ? null
-        : strict ? entities(project, dialect)
-        : tolerant(() -> entities(project, dialect));
+    // Entities that can't be read only cost the snapshot: the baseline comes from the database
+    // (found on OpenMRS, whose hbm.xml mapping Migrax could not read).
+    SchemaModel entities = dialect == null ? null : tolerant(() -> entities(project, dialect));
     boolean keptSnapshot = entities != null && Files.exists(project.snapshot());
     Importer.Report report;
     Adoption adoption = null;
@@ -142,7 +142,7 @@ final class ImportCommand implements Command {
           ? Importer.flyway(connection, dialect, folder, args.option("--table"), schema,
               entities)
           : Importer.liquibase(connection, dialect, folder, name, schema, entities,
-              changelogRows(project));
+              changelogRows(project), args.option("--table"));
       pending = context.migrationRunner().statusOf(connection, project.migrationsToRun(true))
           .stream().filter(row -> row.state() == MigrationRunner.State.PENDING).count();
     }
@@ -198,8 +198,9 @@ final class ImportCommand implements Command {
   }
 
   /**
-   * The step's result, or null with a warning when it fails: a Flyway import only needs the
-   * history table, so without the dialect or the entities it just saves no snapshot.
+   * The step's result, or null with a warning when it fails: an import only needs the
+   * database, so without the entities it just saves no snapshot (a Flyway import without the
+   * dialect too).
    */
   private static <T> T tolerant(Step<T> step) {
     try {

@@ -2,6 +2,7 @@ package org.migrax.orm;
 
 import org.migrax.dialect.Dialect;
 import org.migrax.dialect.Dialects;
+import org.migrax.model.ModelExtractor;
 import org.migrax.model.NamingStrategy;
 import org.migrax.model.SchemaModel;
 import org.migrax.util.Log;
@@ -98,9 +99,7 @@ public final class HibernateSchemaReader {
     dialect.serverSettings().forEach(builder::applySetting);
     StandardServiceRegistry registry = builder.build();
     try {
-      MetadataSources sources = new MetadataSources(registry);
-      classes.forEach(sources::addAnnotatedClass);
-      Metadata metadata = sources.buildMetadata();
+      Metadata metadata = sources(registry, classes, settings).buildMetadata();
       if (beanValidationApplies(loader, settings)) {
         applyBeanValidation(metadata);
       }
@@ -110,6 +109,20 @@ public final class HibernateSchemaReader {
     } finally {
       StandardServiceRegistryBuilder.destroy(registry);
     }
+  }
+
+  /**
+   * The mapping sources: the annotated classes and the hbm.xml files Migrax found
+   * ({@link ModelExtractor#HBM_MAPPINGS}).
+   */
+  static MetadataSources sources(StandardServiceRegistry registry, List<Class<?>> classes,
+                                 Map<String, String> settings) {
+    MetadataSources sources = new MetadataSources(registry);
+    classes.forEach(sources::addAnnotatedClass);
+    for (String resource : ModelExtractor.hbmMappings(settings)) {
+      sources.addResource(resource);
+    }
+    return sources;
   }
 
   /**
@@ -124,6 +137,7 @@ public final class HibernateSchemaReader {
 
   private void readEntities(Metadata metadata) {
     entities.clear();
+    Map<String, List<PersistentClass>> roots = new LinkedHashMap<>();
     for (PersistentClass entity : metadata.getEntityBindings()) {
       Table table = entity.getTable();
       if (table == null || entity.getClassName() == null) {
@@ -131,10 +145,58 @@ public final class HibernateSchemaReader {
       }
       if (entity.getSuperclass() == null) {
         entities.put(table.getName(), entity.getClassName());
+        // Only tables convert() writes: a @Subselect entity has no table name.
+        if (table.getName() != null && table.isPhysicalTable() && table.getSubselect() == null
+            && !table.isAbstractUnionTable()) {
+          roots.computeIfAbsent(table.getName(), name -> new ArrayList<>()).add(entity);
+        }
       } else {
         entities.putIfAbsent(table.getName(), entity.getClassName());
       }
     }
+    roots.forEach((table, mapped) -> {
+      String column = mapped.size() > 1 ? conflictingColumn(mapped) : null;
+      if (column != null) {
+        // Apereo CAS maps its ticket table once per database and picks one at runtime.
+        List<String> classes = mapped.stream().map(PersistentClass::getClassName).toList();
+        Log.warnOnce("entities on " + table, "Table {} is mapped by {} unrelated entities ({}), "
+            + "which define column {} differently. Hibernate reads one table with the first "
+            + "one's columns. If the application uses only one of them at a time, leave the "
+            + "others out with migrax.exclude-entities=<class names>.", Log.terminalText(table),
+            classes.size(), Log.terminalText(String.join(", ", classes)),
+            Log.terminalText(column));
+      }
+    });
+  }
+
+  /**
+   * A column that two of the entities define differently (type, length, nullability), or null.
+   * Entities that share a table but split its columns (OpenMRS's User and LoginCredential on
+   * users) are fine.
+   */
+  private static String conflictingColumn(List<PersistentClass> mapped) {
+    Map<String, String> seen = new HashMap<>();
+    for (PersistentClass entity : mapped) {
+      List<Object> values = new ArrayList<>();
+      if (entity.getIdentifier() != null) {
+        values.add(entity.getIdentifier());
+      }
+      propertyClosure(entity).forEach(property -> values.add(property.getValue()));
+      for (Object value : values) {
+        for (Selectable selectable : selectables(value)) {
+          if (selectable instanceof Column column) {
+            String definition = call(column, "getSqlType") + "/" + call(column, "getLength")
+                + "/" + column.isNullable();
+            String before = seen.putIfAbsent(column.getName().toLowerCase(java.util.Locale.ROOT),
+                definition);
+            if (before != null && !before.equals(definition)) {
+              return column.getName();
+            }
+          }
+        }
+      }
+    }
+    return null;
   }
 
   /** Service registry builder with Migrax's dialect and naming defaults and user settings. */
@@ -512,7 +574,7 @@ public final class HibernateSchemaReader {
       if (entity instanceof SingleTableSubclass || entity.getMappedClass() == null) {
         continue;
       }
-      for (Property property : entity.getPropertyClosure()) {
+      for (Property property : propertyClosure(entity)) {
         apply(entity.getMappedClass(), property);
       }
     }
@@ -608,6 +670,25 @@ public final class HibernateSchemaReader {
     List<Selectable> result = new ArrayList<>();
     ((java.util.Iterator<Selectable>) call(value, "getColumnIterator"))
         .forEachRemaining(result::add);
+    return result;
+  }
+
+  /**
+   * PersistentClass.getPropertyClosure() returns a List from 6.0 and an Iterator before
+   * (Hibernate 5, also getPropertyClosureIterator()). Found on OpenMRS (Hibernate 5.6 with
+   * Hibernate Validator), whose entities could not be read at all.
+   */
+  @SuppressWarnings("unchecked")
+  static List<Property> propertyClosure(PersistentClass entity) {
+    Object closure = call(entity, "getPropertyClosure");
+    if (closure instanceof List<?> list) {
+      return (List<Property>) list;
+    }
+    List<Property> result = new ArrayList<>();
+    java.util.Iterator<Property> iterator = closure instanceof java.util.Iterator<?>
+        ? (java.util.Iterator<Property>) closure
+        : (java.util.Iterator<Property>) call(entity, "getPropertyClosureIterator");
+    iterator.forEachRemaining(result::add);
     return result;
   }
 

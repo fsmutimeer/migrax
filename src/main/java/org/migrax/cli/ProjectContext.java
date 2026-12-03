@@ -103,9 +103,27 @@ final class ProjectContext {
 
   /** Returns the user-supplied classpath from --classpath, -Dmigrax.classpath or MIGRAX_CLASSPATH. */
   static String explicitClasspath(String[] args) {
-    return firstNonBlank(
+    String value = firstNonBlank(
         option(args, "--classpath"),
         System.getProperty("migrax.classpath"), System.getenv("MIGRAX_CLASSPATH"));
+    if (value == null || !value.startsWith("@")) {
+      return value;
+    }
+    // @<file>: the classpath is in the file. The Gradle plugin passes it so, because a large
+    // project's classpath is longer than a Windows command line may be (Apereo CAS).
+    Path file = Path.of(value.substring(1));
+    try {
+      String text = Files.readString(file).trim();
+      if (text.isEmpty()) {
+        // Falling back to Maven or Gradle would start a build inside the one that called us.
+        throw new UsageException("The classpath file " + file + " is empty.",
+            "Write the classpath into it, or pass --classpath <paths>.");
+      }
+      return text;
+    } catch (IOException e) {
+      throw new UsageException("Could not read the classpath file " + file + ": "
+          + e.getMessage(), "Pass --classpath <paths> or --classpath @<file> with the paths.");
+    }
   }
 
   /**

@@ -24,6 +24,7 @@ public final class Main {
 
   private static final String ORACLE_FIRST_FAILURE =
       "oracle.jdbc.diagnostic.enableDiagnoseFirstFailure";
+  private static final String SLF4J_VERBOSITY = "slf4j.internal.verbosity";
 
   private Main() {}
 
@@ -161,6 +162,11 @@ public final class Main {
     }
     if (System.getProperty("org.jboss.logging.provider") == null) {
       System.setProperty("org.jboss.logging.provider", "jdk");
+    }
+    // SLF4J 2 in the project prints "No SLF4J providers were found" when the project's
+    // logging backend is not on the classpath Migrax reads it with (Apereo CAS).
+    if (!verbose && System.getProperty(SLF4J_VERBOSITY) == null) {
+      System.setProperty(SLF4J_VERBOSITY, "ERROR");
     }
   }
 }

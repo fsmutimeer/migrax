@@ -19,7 +19,7 @@ public final class ImportMojo extends AbstractMigraxMojo {
   @Parameter(property = "migrax.from", required = true)
   private String from;
 
-  /** Flyway history table. */
+  /** History table: Flyway's, or Liquibase's when it has another name. */
   @Parameter(property = "migrax.table")
   private String table;
 

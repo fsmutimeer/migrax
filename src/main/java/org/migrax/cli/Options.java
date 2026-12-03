@@ -77,7 +77,8 @@ final class Options {
     HELP.put("--locations", "--locations <paths>     Migration folders, comma-separated (e.g. filesystem:db/sql)");
     HELP.put("--java-package", "--java-package <pkg>    Package of Java migrations "
         + "(default: db.migration; db.<name> with --database)");
-    HELP.put("--classpath", "--classpath <paths>     Extra classpath; skips Maven/Gradle resolution");
+    HELP.put("--classpath", "--classpath <paths>     Extra classpath (@<file>: read from a file); "
+        + "skips Maven/Gradle resolution");
     HELP.put("--migrations-only", "--migrations-only       Only look in the migration folders");
     HELP.put("--no-build", "--no-build              Do not run Maven/Gradle; use compiled classes");
     HELP.put("--refresh", "--refresh               Re-resolve dependencies even if cached");
@@ -107,7 +108,8 @@ final class Options {
     HELP.put("--image", "--image <image>         Docker image for the throwaway database");
     HELP.put("--skip-rollbacks", "--skip-rollbacks        Do not test rollback scripts");
     HELP.put("--entities", "--entities              Compare with the entities instead of the snapshot");
-    HELP.put("--table", "--table <name>          Flyway history table (default: flyway_schema_history)");
+    HELP.put("--table", "--table <name>          History table (default: flyway_schema_history or "
+        + "DATABASECHANGELOG)");
     HELP.put("--optimize", "--optimize              Squash to the resulting schema only");
     HELP.put("--java", "--java                  Create a Java migration");
   }

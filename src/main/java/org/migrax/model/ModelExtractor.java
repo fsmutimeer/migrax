@@ -6,6 +6,7 @@ import org.migrax.util.Log;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -29,6 +30,11 @@ public final class ModelExtractor {
    * (since 0.20.0).
    */
   public static final String EXCLUDE_TABLES = "migrax.exclude-tables";
+  /**
+   * The reader setting Migrax fills itself with the hbm.xml mapping resources Hibernate reads
+   * next to the annotated classes, comma-separated (since 0.20.1).
+   */
+  public static final String HBM_MAPPINGS = "migrax.hbm-mappings";
   private static final String ADAPTER_PACKAGE = "org.migrax.orm.";
   private static final String READER = "org.migrax.orm.HibernateSchemaReader";
   /** Hibernate 4 builds its mapping with Configuration, not Metadata. */
@@ -115,8 +121,57 @@ public final class ModelExtractor {
   public static Result extract(ClassLoader loader, String basePackage, NamingStrategy naming,
                                Dialect dialect, Map<String, String> hibernateSettings, Mode mode)
       throws Exception {
-    return excludeTables(read(loader, basePackage, naming, dialect, hibernateSettings, mode),
+    return excludeTables(withoutKeyUniques(
+            read(loader, basePackage, naming, dialect, hibernateSettings, mode)),
         hibernateSettings == null ? null : hibernateSettings.get(EXCLUDE_TABLES));
+  }
+
+  /**
+   * Leaves out a unique constraint on a column that is the whole primary key
+   * ({@code @Id @Column(unique = true)}, found on 32 Shopizer entities): the key is unique
+   * already, and Hibernate's own DDL leaves it out too.
+   */
+  static Result withoutKeyUniques(Result result) {
+    List<SchemaModel.Table> tables = new ArrayList<>();
+    boolean changed = false;
+    for (SchemaModel.Table table : result.model().tables()) {
+      String key = SchemaModel.soleKeyColumn(table);
+      SchemaModel.Column column = key == null ? null : table.column(key);
+      if (column == null || !column.unique()) {
+        tables.add(table);
+        continue;
+      }
+      changed = true;
+      List<SchemaModel.Column> columns = table.columns().stream()
+          .map(c -> c != column ? c : new SchemaModel.Column(c.name(), c.sqlType(),
+              c.nullable(), c.length(), c.precision(), c.scale(), c.defaultValue(), false,
+              c.identity(), c.sequenceName(), c.logicalType(), c.comment()))
+          .toList();
+      tables.add(new SchemaModel.Table(table.name(), columns, table.primaryKey(),
+          table.indexes(), table.foreignKeys(), table.checks(), table.comment()));
+    }
+    return changed ? new Result(new SchemaModel(tables, result.model().sequences()),
+        result.source(), result.entities()) : result;
+  }
+
+  /**
+   * The entity packages without the entity classes named in {@code setting}
+   * ({@code migrax.exclude-entities}, comma-separated class names), in the form
+   * {@link org.migrax.util.ClassScanner} takes: {@code com.shop,!com.shop.LegacyOrder}.
+   *
+   * @since 0.20.1
+   */
+  public static String withoutEntities(String packages, String setting) {
+    if (packages == null || setting == null || setting.isBlank()) {
+      return packages;
+    }
+    StringBuilder result = new StringBuilder(packages);
+    for (String name : setting.split(",")) {
+      if (!name.isBlank()) {
+        result.append(",!").append(name.trim());
+      }
+    }
+    return result.toString();
   }
 
   /**
@@ -506,7 +561,8 @@ public final class ModelExtractor {
                                           Map<String, String> settings, String source)
       throws Exception {
     List<Class<?>> classes = new ArrayList<>(JpaExtractor.scanEntities(loader, basePackage));
-    if (classes.isEmpty()) {
+    HibernateMappingFiles files = HibernateMappingFiles.find(loader, basePackage);
+    if (classes.isEmpty() && files.isEmpty()) {
       return new Result(SchemaModel.empty(), source);
     }
     String version = hibernateVersion(loader);
@@ -516,6 +572,7 @@ public final class ModelExtractor {
           + ", which Hibernate " + version + " requires.");
     }
     classes.addAll(JpaExtractor.scanAnnotated(loader, basePackage, "Converter"));
+    addListed(classes, files, loader);
     ClassLoader adapterLoader = new AdapterClassLoader(loader);
     Class<?> reader = adapterLoader.loadClass(version.startsWith("4.") ? HIBERNATE4_READER
         : READER);
@@ -523,7 +580,7 @@ public final class ModelExtractor {
     try {
       SchemaModel model = (SchemaModel) reader.getMethod("read", List.class, Map.class,
           NamingStrategy.class, Dialect.class).invoke(instance, classes,
-          settings == null ? Map.of() : settings, naming, dialect);
+          withMappingFiles(settings, files), naming, dialect);
       return new Result(model, source, entities(reader, instance));
     } catch (java.lang.reflect.InvocationTargetException e) {
       Throwable cause = e.getCause();
@@ -532,6 +589,56 @@ public final class ModelExtractor {
       }
       throw (Error) cause;
     }
+  }
+
+  /** Adds the classes hibernate.cfg.xml lists that the package scan did not find. */
+  private static void addListed(List<Class<?>> classes, HibernateMappingFiles files,
+                                ClassLoader loader) {
+    for (String name : files.classes()) {
+      if (classes.stream().noneMatch(type -> type.getName().equals(name))) {
+        try {
+          classes.add(Class.forName(name, false, loader));
+        } catch (ClassNotFoundException | LinkageError e) {
+          throw new IllegalStateException("Could not load class '" + name + "', which "
+              + HibernateMappingFiles.CONFIG + " maps.", e);
+        }
+      }
+    }
+  }
+
+  /**
+   * The hbm.xml resources in the reader settings ({@link #HBM_MAPPINGS}), in order.
+   *
+   * @since 0.20.1
+   */
+  public static List<String> hbmMappings(Map<String, String> settings) {
+    String value = settings == null ? null : settings.get(HBM_MAPPINGS);
+    if (value == null || value.isBlank()) {
+      return List.of();
+    }
+    return java.util.Arrays.stream(value.split(",")).map(String::trim)
+        .filter(name -> !name.isEmpty()).toList();
+  }
+
+  /**
+   * The settings with the hbm.xml resources for the Hibernate reader, and hibernate.cfg.xml's
+   * settings where the application config has none.
+   */
+  private static Map<String, String> withMappingFiles(Map<String, String> settings,
+                                                      HibernateMappingFiles files) {
+    if (files.resources().isEmpty() && files.properties().isEmpty()) {
+      return settings == null ? Map.of() : settings;
+    }
+    Map<String, String> all = settings == null ? new HashMap<>() : new HashMap<>(settings);
+    files.properties().forEach((key, value) -> {
+      if (all.putIfAbsent(key, value) == null) {
+        Log.debug("Hibernate setting {} from {}", key, HibernateMappingFiles.CONFIG);
+      }
+    });
+    if (!files.resources().isEmpty()) {
+      all.put(HBM_MAPPINGS, String.join(",", files.resources()));
+    }
+    return all;
   }
 
   /**
@@ -555,12 +662,14 @@ public final class ModelExtractor {
     try {
       List<Class<?>> classes = new ArrayList<>(JpaExtractor.scanEntities(loader, basePackage));
       classes.addAll(JpaExtractor.scanAnnotated(loader, basePackage, "Converter"));
+      HibernateMappingFiles files = HibernateMappingFiles.find(loader, basePackage);
+      addListed(classes, files, loader);
       Class<?> validator = new AdapterClassLoader(loader).loadClass(version.startsWith("4.")
           ? HIBERNATE4_READER : "org.migrax.orm.HibernateSchemaValidator");
       Object instance = validator.getConstructor().newInstance();
       return (String) validator.getMethod("validate", List.class, Map.class,
           NamingStrategy.class, Dialect.class, String.class, String.class, String.class)
-          .invoke(instance, classes, settings == null ? Map.of() : settings, naming, dialect,
+          .invoke(instance, classes, withMappingFiles(settings, files), naming, dialect,
               url, user, password);
     } finally {
       HibernateConnectionLog.release();
