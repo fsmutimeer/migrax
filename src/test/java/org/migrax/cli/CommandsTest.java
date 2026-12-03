@@ -526,6 +526,17 @@ class CommandsTest {
     Files.writeString(metaInf.resolve("orm.xml"), "<entity-mappings/>");
     Result orm = cli("verify", "--package", "org.migrax.cli.noentitieshere");
     assertFalse(orm.all().contains("found no entities"), orm.all());
+    // Loose hbm.xml files under the package, without hibernate.cfg.xml (DHIS2).
+    Files.delete(metaInf.resolve("orm.xml"));
+    assertTrue(cli("verify", "--package", "org.migrax.cli.noentitieshere").all()
+        .contains("verify found no entities"));
+    Path hbm = Files.createDirectories(
+        project.resolve("target/classes/org/migrax/cli/noentitieshere"));
+    Files.writeString(hbm.resolve("Nothing.hbm.xml"), "<?xml version=\"1.0\"?>\n"
+        + "<!DOCTYPE hibernate-mapping PUBLIC \"-//Hibernate/Hibernate Mapping DTD 3.0//EN\" "
+        + "\"http://www.hibernate.org/dtd/hibernate-mapping-3.0.dtd\">\n<hibernate-mapping/>\n");
+    Result loose = cli("verify", "--package", "org.migrax.cli.noentitieshere");
+    assertFalse(loose.all().contains("found no entities"), loose.all());
   }
 
   @Test
