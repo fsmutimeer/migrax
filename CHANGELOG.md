@@ -76,6 +76,8 @@ All notable changes to Migrax are listed here. The format follows
   on the classpath given with `--classpath`. Before, Spring's was assumed.
 - The project's own logging no longer writes into the output of `--json` commands: it goes to
   stderr.
+- `verify` no longer warns that it found no entities when they are mapped only in `hbm.xml`
+  files under the entity package, without `hibernate.cfg.xml`.
 - A baseline keeps a column's `DEFAULT nextval(...)` when an entity takes ids from that
   sequence through its id generator. Before, the default was left out, and inserts that rely on
   it failed on a database built from the baseline.

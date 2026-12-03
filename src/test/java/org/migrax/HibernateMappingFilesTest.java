@@ -19,6 +19,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Entities mapped in hbm.xml files, next to annotated ones (found on OpenMRS). */
 class HibernateMappingFilesTest {
+  // DHIS2 loads its hbm.xml files from the classpath, without hibernate.cfg.xml: verify must
+  // not say it found no entities.
+  @Test
+  void hasHbmMappingsFindsFilesUnderTheEntityPackage() {
+    ClassLoader loader = getClass().getClassLoader();
+    org.junit.jupiter.api.Assertions.assertTrue(
+        ModelExtractor.hasHbmMappings(loader, "org.migrax.hibernate.hbm"));
+    org.junit.jupiter.api.Assertions.assertFalse(
+        ModelExtractor.hasHbmMappings(loader, "org.migrax.dialectfixtures"));
+  }
+
 
   private static SchemaModel read(ClassLoader loader) throws Exception {
     return ModelExtractor.extract(loader, "org.migrax.hibernate.hbm", NamingStrategy.JPA,

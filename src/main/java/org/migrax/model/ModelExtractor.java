@@ -700,6 +700,21 @@ public final class ModelExtractor {
   }
 
   /**
+   * Whether the project maps entities in hbm.xml files under the entity package, or lists them
+   * in hibernate.cfg.xml, which the annotation scan doesn't see.
+   *
+   * @since 0.20.1
+   */
+  public static boolean hasHbmMappings(ClassLoader loader, String basePackage) {
+    try {
+      return !HibernateMappingFiles.find(loader, basePackage).isEmpty();
+    } catch (Exception e) {
+      Log.debug("Could not look for hbm.xml mappings: {}", e.toString());
+      return false;
+    }
+  }
+
+  /**
    * The hbm.xml resources in the reader settings ({@link #HBM_MAPPINGS}), in order.
    *
    * @since 0.20.1

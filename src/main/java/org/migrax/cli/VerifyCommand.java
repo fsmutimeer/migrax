@@ -147,10 +147,10 @@ final class VerifyCommand implements Command {
                 + "instead.");
           }
         }
-        // Entities mapped in orm.xml have no annotations for the scan to find.
+        // Entities mapped in orm.xml or hbm.xml have no annotations for the scan to find.
         boolean noEntities = validated && !schemaFile
             && JpaExtractor.scanEntities(loader, packageName).isEmpty()
-            && !hasMappingFile(loader);
+            && !hasMappingFile(loader) && !ModelExtractor.hasHbmMappings(loader, packageName);
         List<List<String>> known = SnapshotStore.knownDifferences(project.snapshot());
         boolean adopted = validated && hibernateError != null
             && Adopted.applies(hibernateError, known);
