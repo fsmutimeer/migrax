@@ -147,6 +147,16 @@ final class ProjectContext {
    */
   static URLClassLoader runtimeLoader(Path root, String explicit, List<Path> resolved,
                                       Path classes, Path replaces) throws IOException {
+    return runtimeLoader(root, explicit, resolved, classes, replaces, List.of());
+  }
+
+  /**
+   * As above, with {@code extra} ({@code migrax.extra-classpath}) after the resolved
+   * dependencies: it doesn't count as resolved, so the fallback folders stay.
+   */
+  static URLClassLoader runtimeLoader(Path root, String explicit, List<Path> resolved,
+                                      Path classes, Path replaces, List<Path> extra)
+      throws IOException {
     Set<Path> entries = new LinkedHashSet<>();
     Path replaced = replaces == null ? null : replaces.toAbsolutePath().normalize();
     Path replacement = classes == null ? null : classes.toAbsolutePath().normalize();
@@ -180,6 +190,11 @@ final class ProjectContext {
     }
 
     for (Path entry : resolved) {
+      if (Files.exists(entry)) {
+        entries.add(entry.toAbsolutePath().normalize());
+      }
+    }
+    for (Path entry : extra) {
       if (Files.exists(entry)) {
         entries.add(entry.toAbsolutePath().normalize());
       }

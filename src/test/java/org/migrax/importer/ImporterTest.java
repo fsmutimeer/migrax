@@ -4,7 +4,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
@@ -41,5 +43,21 @@ class ImporterTest {
     assertEquals(true, creates("CREATE TABLE a (id INT);\nRENAME a TO b;", "b"));
     // A column rename on its own line is not a table.
     assertEquals(false, creates("ALTER TABLE t\n  RENAME a TO b;", "b"));
+  }
+
+  @Test
+  void namesAtMostThreeObjectsOfEachKind() {
+    String rest = ". The baseline has the tables and the functions their defaults, generated "
+        + "columns and checks call: a new database built from it would be without the others. "
+        + "Put what it needs in a migration of its own ('migrax new <name>').";
+    assertEquals("The database also has 1 trigger (audit)" + rest,
+        Importer.describe(Map.of("trigger", List.of("audit"))));
+
+    Map<String, List<String>> objects = new LinkedHashMap<>();
+    objects.put("function", List.of("a", "b", "c", "d"));
+    objects.put("view", List.of("v1", "v2"));
+    objects.put("trigger", List.of("t"));
+    assertEquals("The database also has 4 functions (a, b, c, ...), 2 views (v1, v2) and "
+        + "1 trigger (t)" + rest, Importer.describe(objects));
   }
 }

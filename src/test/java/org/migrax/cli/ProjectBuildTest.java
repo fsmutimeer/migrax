@@ -25,6 +25,50 @@ class ProjectBuildTest {
   @TempDir
   Path project;
 
+  // SORMAS: sormas-backend's build is in the sibling folder sormas-base, which lists
+  // ../sormas-api and ../sormas-backend; sormas-api is in no repository.
+  @Test
+  void findsTheBuildThatListsAModuleInASiblingFolder(@TempDir Path repository) throws Exception {
+    Files.createDirectories(repository.resolve(".git"));
+    Path base = Files.createDirectories(repository.resolve("base"));
+    Files.writeString(base.resolve("pom.xml"), "<project><modules><module>../api</module>"
+        + "<!-- <module>../old</module> --><module>../backend</module></modules></project>");
+    Path backend = Files.createDirectories(repository.resolve("backend"));
+    Files.writeString(backend.resolve("pom.xml"), "<project><parent><artifactId>base"
+        + "</artifactId><relativePath>../base</relativePath></parent></project>");
+    Path api = Files.createDirectories(repository.resolve("api"));
+    Files.writeString(api.resolve("pom.xml"), "<project/>");
+    assertEquals(base.toRealPath(), ProjectBuild.mavenAggregator(backend));
+
+    Path loose = Files.createDirectories(repository.resolve("loose"));
+    Files.writeString(loose.resolve("pom.xml"), "<project/>");
+    assertNull(ProjectBuild.mavenAggregator(loose));
+  }
+
+  // Keycloak-like: the outermost build that lists the module through its own modules wins, so
+  // the modules it needs from other branches of the build are built too.
+  @Test
+  void prefersTheOutermostBuildThatListsTheModule(@TempDir Path repository) throws Exception {
+    Files.createDirectories(repository.resolve(".git"));
+    Files.writeString(repository.resolve("pom.xml"),
+        "<project><modules><module>model</module><module>spi</module></modules></project>");
+    Path model = Files.createDirectories(repository.resolve("model"));
+    Files.writeString(model.resolve("pom.xml"),
+        "<project><modules><module>jpa</module></modules></project>");
+    Path jpa = Files.createDirectories(model.resolve("jpa"));
+    Files.writeString(jpa.resolve("pom.xml"), "<project><parent/></project>");
+    assertEquals(repository.toRealPath(), ProjectBuild.mavenAggregator(jpa));
+  }
+
+  @Test
+  void onlyUnresolvedDependenciesStartTheBuildFromItsAggregator() {
+    assertTrue(ProjectBuild.unresolvedDependencies(new IOException("Maven build failed.\n"
+        + "[ERROR] Failed to execute goal on project sormas-backend: Could not resolve "
+        + "dependencies for project de.symeda.sormas:sormas-backend:ejb:1.104.0")));
+    assertFalse(ProjectBuild.unresolvedDependencies(
+        new IOException("Maven build failed.\n[ERROR] COMPILATION ERROR")));
+  }
+
   private Path dependency;
   private Path invocations;
 
@@ -44,6 +88,12 @@ class ProjectBuildTest {
                 StandardOpenOption.CREATE, StandardOpenOption.APPEND);
             java.util.List<String> list = java.util.List.of(args);
             boolean runtime = list.contains("-DincludeScope=runtime");
+            // A module whose sibling modules only a build of the whole project has.
+            if (Files.exists(root.resolve("needs-reactor")) && !list.contains("-pl")) {
+              System.out.println("[ERROR] Failed to execute goal on project app: Could not "
+                  + "resolve dependencies for project x:app:jar:1");
+              System.exit(1);
+            }
             if (Files.exists(root.resolve("fail"))
                 || runtime && Files.exists(root.resolve("fail-runtime"))) {
               System.out.println("[ERROR] simulated build failure");
@@ -114,6 +164,38 @@ class ProjectBuildTest {
     assertEquals(List.of(folder.resolve("dependency.jar")), result.dependencies());
     assertFalse(Files.exists(folder.resolve("PWNMARK")), "a command ran");
     assertFalse(Files.exists(project.resolve("PWNMARK")), "a command ran");
+  }
+
+  // Maven reads a relative output file against each module's folder: from the aggregator,
+  // every module of the run wrote its own and the project's file was never where Migrax looked.
+  @Test
+  void buildsAnUnresolvableModuleFromItsAggregator(@TempDir Path repository) throws Exception {
+    Files.createDirectories(repository.resolve(".git"));
+    Files.writeString(repository.resolve("pom.xml"),
+        "<project><modules><module>app</module></modules></project>");
+    Path app = Files.createDirectories(repository.resolve("app"));
+    for (String file : List.of("pom.xml", "FakeMaven.java", "mvnw", "mvnw.cmd")) {
+      if (Files.exists(project.resolve(file))) {
+        Files.copy(project.resolve(file), app.resolve(file));
+      }
+    }
+    app.resolve("mvnw").toFile().setExecutable(true);
+    Files.createFile(app.resolve("needs-reactor"));
+
+    ProjectBuild.Result result = new ProjectBuild(app,
+        new PrintStream(new ByteArrayOutputStream())).prepare(new ProjectBuild.Request(false,
+        false));
+    // The fake writes the jar of the folder it runs in: the aggregator's.
+    assertEquals(List.of(repository.resolve("dependency.jar")), result.dependencies());
+    List<String> fromAggregator = Files.readAllLines(repository.resolve("invocations.log"));
+    assertEquals(2, fromAggregator.size(), fromAggregator.toString());
+    String expected = "-Dmdep.outputFile="
+        + app.toAbsolutePath().normalize().resolve(".migrax");
+    for (String run : fromAggregator) {
+      List<String> args = List.of(run.split(" "));
+      assertTrue(run.contains("-pl app -am"), run);
+      assertTrue(args.stream().anyMatch(arg -> arg.startsWith(expected)), run);
+    }
   }
 
   @Test

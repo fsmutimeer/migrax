@@ -82,6 +82,7 @@ class DatabaseEngineIT {
       new Check("MySQL declared types", DatabaseEngineIT::exerciseMySqlDeclaredTypes),
       new Check("generated columns", DatabaseEngineIT::exerciseGeneratedColumns),
       new Check("standalone sequences", DatabaseEngineIT::exerciseStandaloneSequences),
+      new Check("objects besides tables", DatabaseEngineIT::exerciseOtherObjects),
       new Check("schema file", DatabaseEngineIT::exerciseSchemaFile),
       new Check("PostgreSQL table lock timeout", DatabaseEngineIT::exerciseTableLockTimeout));
 
@@ -1471,6 +1472,41 @@ class DatabaseEngineIT {
         execute(connection, "DROP TABLE IF EXISTS solo_log");
         execute(connection, "DROP SEQUENCE IF EXISTS solo_seq");
         execute(connection, "DROP SEQUENCE IF EXISTS loose_seq");
+      }
+    }
+  }
+
+  /**
+   * What a baseline doesn't carry is listed, so an import can say so (SORMAS's 212 history
+   * triggers and its versioning function).
+   */
+  private static void exerciseOtherObjects(Database database) throws Exception {
+    try (Connection connection = database.connect()) {
+      org.migrax.dialect.Dialect dialect =
+          org.migrax.dialect.Dialects.forConnection(connection).orElseThrow();
+      if (!List.of("postgresql", "yugabytedb").contains(dialect.id())) {
+        return;
+      }
+      execute(connection, "CREATE TABLE other_log (id INT PRIMARY KEY, note VARCHAR(20))");
+      try {
+        execute(connection, "CREATE FUNCTION other_touch() RETURNS trigger LANGUAGE plpgsql "
+            + "AS $$ BEGIN NEW.note := 'touched'; RETURN NEW; END $$");
+        execute(connection, "CREATE TRIGGER other_touch_trigger BEFORE INSERT ON other_log "
+            + "FOR EACH ROW EXECUTE PROCEDURE other_touch()");
+        execute(connection, "CREATE VIEW other_view AS SELECT id FROM other_log");
+        execute(connection, "CREATE TYPE other_mood AS ENUM ('ok', 'not ok')");
+        Map<String, List<String>> objects =
+            dialect.schemaCatalog().otherObjects(connection, null);
+        String id = dialect.id() + ": " + objects;
+        assertTrue(objects.get("function").contains("other_touch"), id);
+        assertTrue(objects.get("trigger").contains("other_log.other_touch_trigger"), id);
+        assertTrue(objects.get("view").contains("other_view"), id);
+        assertTrue(objects.get("type").contains("other_mood"), id);
+      } finally {
+        execute(connection, "DROP VIEW IF EXISTS other_view");
+        execute(connection, "DROP TABLE IF EXISTS other_log");
+        execute(connection, "DROP FUNCTION IF EXISTS other_touch()");
+        execute(connection, "DROP TYPE IF EXISTS other_mood");
       }
     }
   }

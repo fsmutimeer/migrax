@@ -25,6 +25,12 @@ All notable changes to Migrax are listed here. The format follows
   several unrelated entities map the same table.
 - `--classpath @<file>` reads the classpath from a file: one path per line, or one line joined
   with the path separator.
+- `migrax.extra-classpath` adds jars or class folders to the classpath Maven or Gradle resolves,
+  for classes the build leaves out because the application server brings them. When Hibernate
+  can't start because a class is missing, the warning names the class and this setting.
+- `import database` and `import liquibase` name the functions, triggers, views and types the
+  database has besides its tables on PostgreSQL and YugabyteDB: a new database built from the
+  baseline would be without them.
 - On the first `generate`, when the entity tables are in the database only under another
   spelling (`catalog` and `CATALOG`), Migrax stops (MXE121) and names the naming to set: the
   guessed naming would have created a second set of tables. Found on an application that sets
@@ -76,6 +82,17 @@ All notable changes to Migrax are listed here. The format follows
   on the classpath given with `--classpath`. Before, Spring's was assumed.
 - The project's own logging no longer writes into the output of `--json` commands: it goes to
   stderr.
+- In a Maven module whose sibling modules are not in the local repository, Migrax builds it
+  from the build that lists it (`-pl <module> -am`) when resolving its dependencies fails.
+  Before, it stopped with "Could not resolve dependencies".
+- The annotation reader (used without Hibernate, or when Hibernate can't start) gives entities
+  that extend a `@MappedSuperclass` their table: it took the mapped superclass for the root of a
+  single-table hierarchy and left them out.
+- The annotation reader names a foreign key that a `@MappedSuperclass` relationship gives
+  several tables after each table's entity, so SQL Server no longer refuses the second one as a
+  duplicate. Where such a table already had the key, the next `generate` renames it.
+- The annotation reader makes no table for an entity read from a query (`@Subselect`,
+  `@View`), as Hibernate's own mapping has none.
 - `verify` no longer warns that it found no entities when they are mapped only in `hbm.xml`
   files under the entity package, without `hibernate.cfg.xml`.
 - A baseline keeps a column's `DEFAULT nextval(...)` when an entity takes ids from that

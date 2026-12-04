@@ -71,6 +71,21 @@ class HibernateValidationTest {
     }
   }
 
+  @Test
+  void aMissingClassIsNamedWithWhereToAddIt() {
+    // SORMAS: its build excludes classmate, which its application server brings.
+    String explained = ModelExtractor.explain(new IllegalStateException("could not start",
+        new NoClassDefFoundError("com/fasterxml/classmate/TypeResolver")), "5.6.15.Final");
+    assertEquals("class com.fasterxml.classmate.TypeResolver is missing from the project's "
+        + "classpath (an application server may bring it): add the jar that holds it with "
+        + "migrax.extra-classpath", explained);
+    // A class whose initializer failed is not a missing jar: Hibernate's own message stays.
+    String failed = ModelExtractor.explain(new IllegalStateException("could not start",
+        new NoClassDefFoundError("Could not initialize class org.example.Config")),
+        "5.6.15.Final");
+    assertEquals("Could not initialize class org.example.Config", failed);
+  }
+
   // DHIS2 runs hibernate-core-jakarta 5.6: version 5, but jakarta.persistence. The Hibernate on
   // this test classpath stands in for it, as its provider implements the jakarta interface.
   @Test

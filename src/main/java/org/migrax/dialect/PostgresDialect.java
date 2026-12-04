@@ -532,6 +532,49 @@ public class PostgresDialect extends AbstractDialect {
       return String.join(" ", parts);
     }
 
+    /** Functions, procedures, triggers, views and types of the schema, extensions' left out. */
+    @Override
+    public Map<String, List<String>> otherObjects(Connection connection, String schema) {
+      String namespace = schema == null ? "current_schema()" : "?";
+      Map<String, List<String>> objects = new LinkedHashMap<>();
+      // pg_proc.prokind: f a function, p a procedure.
+      for (String[] routine : List.of(new String[] {"f", "function"},
+          new String[] {"p", "procedure"})) {
+        add(objects, routine[1], query(connection, "SELECT p.proname FROM pg_proc p "
+            + "JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.prokind = '"
+            + routine[0] + "' AND n.nspname = " + namespace
+            + notExtension("p.oid", "pg_proc") + " ORDER BY 1", schema));
+      }
+      add(objects, "trigger", query(connection, "SELECT c.relname || '.' || t.tgname "
+          + "FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid JOIN pg_namespace n "
+          + "ON n.oid = c.relnamespace WHERE NOT t.tgisinternal AND n.nspname = " + namespace
+          + " ORDER BY 1", schema));
+      add(objects, "view", query(connection, "SELECT c.relname FROM pg_class c JOIN "
+          + "pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('v', 'm') AND "
+          + "n.nspname = " + namespace + notExtension("c.oid", "pg_class") + " ORDER BY 1",
+          schema));
+      add(objects, "type", query(connection, "SELECT t.typname FROM pg_type t JOIN "
+          + "pg_namespace n ON n.oid = t.typnamespace WHERE t.typtype IN ('e', 'd') AND "
+          + "n.nspname = " + namespace + notExtension("t.oid", "pg_type") + " ORDER BY 1",
+          schema));
+      return objects;
+    }
+
+    /**
+     * A condition: the object (its oid in {@code catalog}) belongs to no extension. The catalog
+     * is checked too, as oids are only unique within one.
+     */
+    private static String notExtension(String oid, String catalog) {
+      return " AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.objid = " + oid
+          + " AND d.classid = '" + catalog + "'::regclass AND d.deptype = 'e')";
+    }
+
+    private static void add(Map<String, List<String>> objects, String kind, List<String[]> rows) {
+      if (!rows.isEmpty()) {
+        objects.put(kind, rows.stream().map(row -> row[0]).toList());
+      }
+    }
+
     /** Sequences without an owning column ({@code pg_depend} 'a' or 'i'), from pg_sequence. */
     @Override
     public Map<String, SchemaModel.Sequence> standaloneSequences(Connection connection,

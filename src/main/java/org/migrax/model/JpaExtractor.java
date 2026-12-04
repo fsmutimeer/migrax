@@ -116,6 +116,13 @@ public final class JpaExtractor {
     addOneToManyJoinColumns(tables, ctx);
     addSyntheticJoinTables(tables, entities, ctx);
     addElementCollectionTables(tables, entities, ctx);
+    // No foreign key to a query view's name, join tables' included: there is no table to point
+    // at.
+    Set<String> views = new HashSet<>();
+    entities.stream().filter(JpaExtractor::isQueryView).forEach(e -> views.add(tableNames.get(e)));
+    if (!views.isEmpty()) {
+      tables.replaceAll(t -> withoutKeysTo(t, views));
+    }
     tables.replaceAll(table -> withChecksAndComment(table, entities, tableNames));
     tables.sort(Comparator.comparing(SchemaModel.Table::name));
     Map<String, String> owners = new LinkedHashMap<>();
@@ -361,9 +368,60 @@ public final class JpaExtractor {
     Class<?> r=inheritanceRoot(e); AnnotationView a=ann(r,"Inheritance"); if(a==null)return InheritanceStrategy.SINGLE_TABLE;
     Object x=a.get("strategy"); return x==null?InheritanceStrategy.SINGLE_TABLE:InheritanceStrategy.valueOf(x.toString());
   }
-  private Class<?> inheritanceRoot(Class<?> e){Class<?> c=e; while(c.getSuperclass()!=null&&c.getSuperclass()!=Object.class&& (isEntity(c.getSuperclass())||isMappedSuperclass(c.getSuperclass()))) c=c.getSuperclass(); return c;}
-  private boolean hasEntityParent(Class<?> e){Class<?> p=e.getSuperclass(); return p!=null&&p!=Object.class&&(isEntity(p)||isMappedSuperclass(p));}
-  private boolean shouldHavePhysicalTable(Class<?> e){ return inheritanceStrategy(e)!=InheritanceStrategy.SINGLE_TABLE || inheritanceRoot(e)==e; }
+  /**
+   * The topmost entity of {@code e}'s hierarchy, which owns a SINGLE_TABLE table: mapped
+   * superclasses on the way only add fields. SORMAS's entities all extend the mapped
+   * superclass AbstractDomainObject; counting it as the root left every one of them without a
+   * table.
+   */
+  private Class<?> inheritanceRoot(Class<?> e) {
+    Class<?> root = e;
+    for (Class<?> c = e.getSuperclass(); c != null && c != Object.class; c = c.getSuperclass()) {
+      if (isEntity(c)) {
+        root = c;
+      } else if (!isMappedSuperclass(c)) {
+        break;
+      }
+    }
+    return root;
+  }
+
+  /** The table without its foreign keys to {@code targets}. */
+  private static SchemaModel.Table withoutKeysTo(SchemaModel.Table table, Set<String> targets) {
+    if (table.foreignKeys().stream().noneMatch(k -> targets.contains(k.referencedTable()))) {
+      return table;
+    }
+    return new SchemaModel.Table(table.name(), table.columns(), table.primaryKey(),
+        table.indexes(), table.foreignKeys().stream()
+            .filter(k -> !targets.contains(k.referencedTable())).toList(),
+        table.checks(), table.comment());
+  }
+
+  /** Whether an entity is above {@code e} in its hierarchy (mapped superclasses aside). */
+  private boolean hasEntityParent(Class<?> e) {
+    return inheritanceRoot(e) != e;
+  }
+
+  private boolean shouldHavePhysicalTable(Class<?> e) {
+    return !isQueryView(e)
+        && (inheritanceStrategy(e) != InheritanceStrategy.SINGLE_TABLE || inheritanceRoot(e) == e);
+  }
+
+  /**
+   * An entity Hibernate reads from a query instead of a table ({@code @Subselect}, Hibernate
+   * 6.3's {@code @View}): no table, as Hibernate's own mapping has none. SORMAS's
+   * FirstVaccinationDate became a table before.
+   */
+  private static boolean isQueryView(Class<?> e) {
+    for (Annotation a : e.getAnnotations()) {
+      String name = a.annotationType().getName();
+      if (name.equals("org.hibernate.annotations.Subselect")
+          || name.equals("org.hibernate.annotations.View")) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   private SchemaModel.Table buildEntityTable(Class<?> e, ExtractionContext ctx) {
     if (ctx.built().containsKey(e)) return ctx.built().get(e);
@@ -391,7 +449,11 @@ public final class JpaExtractor {
     collectBasic(e, "", cols, pk, idx, ctx);
     collectRelationships(e, fks, cols, idx, ctx);
     addTableIndexes(e, idx, ctx);
+    // The nearest entity above: a mapped superclass in between has no table to join.
     Class<?> parent = e.getSuperclass();
+    while (parent != null && !isEntity(parent) && isMappedSuperclass(parent)) {
+      parent = parent.getSuperclass();
+    }
     String idName = pk.isEmpty() ? null : pk.get(0);
     if (idName == null) {
       SchemaModel.Table pt = buildEntityTable(parent, ctx);
@@ -577,7 +639,7 @@ public final class JpaExtractor {
       if (rel == null) continue;
       String simple = rel.a.annotationType().getSimpleName();
       if ("ManyToOne".equals(simple) || "OneToOne".equals(simple)) {
-        addToOne(f, fks, cols, indexes, ctx);
+        addToOne(e, f, fks, cols, indexes, ctx);
       } else if ("OneToMany".equals(simple) && ann(f, "JoinColumn") != null) {
         Class<?> target = collectionTarget(f);
         if (target == null) {
@@ -590,7 +652,7 @@ public final class JpaExtractor {
   }
 
   private void addToOne(
-      Field f, List<SchemaModel.ForeignKey> fks,
+      Class<?> e, Field f, List<SchemaModel.ForeignKey> fks,
       List<SchemaModel.Column> cols, List<SchemaModel.Index> indexes, ExtractionContext ctx) {
     Class<?> target = targetEntity(f);
     if (target == null) return;
@@ -612,7 +674,7 @@ public final class JpaExtractor {
         jc != null && Boolean.TRUE.equals(jc.get("unique")),
         false, null, logicalTypeFor(targetIdField(target)), comment(f, jc)));
     fks.add(new SchemaModel.ForeignKey(
-        fkName(f, col, target),
+        fkName(e, f, col, target),
         List.of(col),
         ctx.tableNames().computeIfAbsent(target, this::entityTableName),
         List.of(ref)));
@@ -1293,8 +1355,20 @@ public final class JpaExtractor {
     return f == null ? "id" : columnName(f, ann(f, "Column"), "");
   }
 
-  private String fkName(Field f, String col, Class<?> target) {
-    return "fk_" + defaultName(f.getDeclaringClass().getSimpleName()) + "_" + col + "_" + defaultName(target.getSimpleName());
+  /**
+   * A foreign key's name, after the class that declares the field. A field a mapped superclass
+   * declares is named after the entity whose table has the key (the root of a single-table
+   * hierarchy): every table below the mapped superclass has the key, and the names must differ
+   * (Jmix CRM's two activity entities both got fk_user_activity_USER_ID_user, which SQL Server
+   * refuses).
+   */
+  private String fkName(Class<?> entity, Field f, String col, Class<?> target) {
+    Class<?> declaring = f.getDeclaringClass();
+    Class<?> owner = isEntity(declaring) ? declaring
+        : inheritanceStrategy(entity) == InheritanceStrategy.SINGLE_TABLE
+            ? inheritanceRoot(entity) : entity;
+    return "fk_" + defaultName(owner.getSimpleName()) + "_" + col + "_"
+        + defaultName(target.getSimpleName());
   }
 
   private static String defaultName(String s) {

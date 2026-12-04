@@ -7,11 +7,42 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class ProjectContextTest {
   @TempDir
   Path directory;
+
+  // SORMAS excludes Hibernate's classmate, which its application server brings:
+  // migrax.extra-classpath adds the jar to what the build resolves.
+  @Test
+  void extraClasspathEntriesAreAddedToTheProjectClasspath() throws Exception {
+    Path app = Files.createDirectories(directory.resolve("app"));
+    Path classes = Files.createDirectories(directory.resolve("classes"));
+    Path extra = Files.createDirectories(app.resolve("lib/extra"));
+    Files.writeString(extra.resolve("extra-marker.txt"), "present");
+    Files.writeString(app.resolve("migrax.properties"),
+        "migrax.package=org.example\nmigrax.extra-classpath=lib/extra\n");
+    Project project = new Project(Args.parse(new String[] {"plan", "--dir", app.toString(),
+        "--classpath", classes.toString()}),
+        new java.io.PrintStream(new java.io.ByteArrayOutputStream()));
+    assertNotNull(project.loader(false).getResource("extra-marker.txt"));
+  }
+
+  // An extra entry is not a resolved dependency: without a build, lib/*.jar is still read.
+  @Test
+  void extraClasspathKeepsTheDependencyFolders() throws Exception {
+    Path lib = Files.createDirectories(directory.resolve("lib"));
+    Path jar = Files.createFile(lib.resolve("driver.jar"));
+    Path extra = Files.createDirectories(directory.resolve("extra"));
+    try (var loader = ProjectContext.runtimeLoader(directory, null, java.util.List.of(), null,
+        null, java.util.List.of(extra))) {
+      var urls = java.util.List.of(loader.getURLs());
+      assertTrue(urls.contains(jar.toUri().toURL()), urls.toString());
+      assertTrue(urls.contains(extra.toUri().toURL()), urls.toString());
+    }
+  }
 
   // DHIS2 read through --classpath: plain Spring, no Spring Boot, so Hibernate's own names.
   @Test

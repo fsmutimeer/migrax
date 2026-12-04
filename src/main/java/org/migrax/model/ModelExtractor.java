@@ -860,11 +860,36 @@ public final class ModelExtractor {
    */
   public static String explain(Throwable error, String version) {
     String message = rootMessage(error);
-    return message.contains("javax.xml.bind") || message.contains("javax/xml/bind")
-        ? message + ". Hibernate " + version + " needs JAXB, which Java 11 and newer don't "
-            + "include: add javax.xml.bind:jaxb-api and org.glassfish.jaxb:jaxb-runtime to the "
-            + "project"
-        : message;
+    if (message.contains("javax.xml.bind") || message.contains("javax/xml/bind")) {
+      return message + ". Hibernate " + version + " needs JAXB, which Java 11 and newer don't "
+          + "include: add javax.xml.bind:jaxb-api and org.glassfish.jaxb:jaxb-runtime to the "
+          + "project";
+    }
+    String missing = missingClassName(error);
+    if (missing != null) {
+      // SORMAS leaves classmate out of hibernate-core: its application server brings it.
+      return "class " + missing + " is missing from the project's classpath (an application "
+          + "server may bring it): add the jar that holds it with migrax.extra-classpath";
+    }
+    return message;
+  }
+
+  /**
+   * The class the first NoClassDefFoundError or ClassNotFoundException in the chain names, or
+   * null: the root cause may be another error ("Could not initialize class ...").
+   */
+  private static String missingClassName(Throwable error) {
+    for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+      if ((cause instanceof NoClassDefFoundError || cause instanceof ClassNotFoundException)
+          && cause.getMessage() != null
+          && cause.getMessage().matches("[\\w$./]+")) {
+        return cause.getMessage().replace('/', '.');
+      }
+      if (cause.getCause() == cause) {
+        break;
+      }
+    }
+    return null;
   }
 
   private static String rootMessage(Throwable error) {

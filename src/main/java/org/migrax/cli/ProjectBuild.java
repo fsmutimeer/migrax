@@ -171,8 +171,24 @@ final class ProjectBuild {
       Path runtimeClasspath = state.resolve(CLASSPATH_FILE + ".runtime.new");
       Files.deleteIfExists(runtimeClasspath);
       try {
-        run(mavenCommand(!classesCurrent, "compile", freshClasspath), toolName);
-        run(mavenCommand(false, "runtime", runtimeClasspath), toolName);
+        try {
+          run(mavenCommand(!classesCurrent, "compile", freshClasspath, null), toolName, root);
+          run(mavenCommand(false, "runtime", runtimeClasspath, null), toolName, root);
+        } catch (IOException e) {
+          // A module whose sibling modules are not in the local repository (SORMAS's backend
+          // needs sormas-api): Maven finds them only when it builds them in the same run, from
+          // the build that lists the module.
+          Path aggregator = unresolvedDependencies(e) ? mavenAggregator(root) : null;
+          if (aggregator == null) {
+            throw e;
+          }
+          String module = realPath(aggregator).relativize(realPath(root)).toString()
+              .replace('\\', '/');
+          status.println("migrax: building " + module + " with the modules it needs, from "
+              + aggregator.getFileName() + "...");
+          run(mavenCommand(true, "compile", freshClasspath, module), toolName, aggregator);
+          run(mavenCommand(true, "runtime", runtimeClasspath, module), toolName, aggregator);
+        }
         // Compile scope first, then what only runtime adds; the check below reports a run
         // that wrote nothing.
         if (Files.isRegularFile(freshClasspath)) {
@@ -187,7 +203,7 @@ final class ProjectBuild {
         Files.deleteIfExists(runtimeClasspath);
       }
     } else {
-      run(gradleCommand(!classesCurrent, freshClasspath, state), toolName);
+      run(gradleCommand(!classesCurrent, freshClasspath, state), toolName, root);
     }
 
     if (!Files.isRegularFile(freshClasspath)) {
@@ -261,17 +277,31 @@ final class ProjectBuild {
     return entries;
   }
 
-  private List<String> mavenCommand(boolean compile, String scope, Path classpathFile)
-      throws IOException {
+  /**
+   * @param module the project's folder relative to the Maven build that lists it, which builds
+   *     it with the modules it needs ({@code -pl module -am}), or null to build the project alone
+   */
+  private List<String> mavenCommand(boolean compile, String scope, Path classpathFile,
+                                    String module) throws IOException {
     List<String> command = new ArrayList<>();
     command.add(executable("mvnw", "mvn"));
     command.add("-q");
     command.add("-B");
+    if (module != null) {
+      // Each module of the run writes the file; the project comes last, after those it needs.
+      command.add("-pl");
+      command.add(module);
+      command.add("-am");
+    }
     if (compile) {
       command.add("compile");
     }
     command.add("dependency:build-classpath");
-    command.add("-Dmdep.outputFile=" + fromRoot(classpathFile));
+    // Maven reads a relative file against each module's own folder: with -pl -am every module
+    // of the run, the parent POM included, wrote its own file and the project's was elsewhere.
+    // An absolute one is written by each module in turn, the project last.
+    command.add("-Dmdep.outputFile=" + (module == null ? fromRoot(classpathFile)
+        : classpathFile.toAbsolutePath().normalize().toString()));
     command.add("-DincludeScope=" + scope);
     // The filters read plain property names, and a project may define one for another tool
     // (hawkBit's excludeGroupIds=org.eclipse for its license check dropped its own modules and
@@ -431,25 +461,112 @@ final class ProjectBuild {
 
   /** Whether the folder's pom.xml lists a module that is the project or a folder above it. */
   private static boolean listsModule(Path folder, Path project) {
-    Path pom = folder.resolve("pom.xml");
+    return listedModules(folder).stream().anyMatch(project::startsWith);
+  }
+
+  /**
+   * The module folders folder/pom.xml lists, outside comments; entries that are no folder name
+   * are left out. Empty when there is no readable pom.xml.
+   */
+  private static List<Path> listedModules(Path folder) {
     String text;
     try {
-      text = withoutXmlComments(Files.readString(pom));
+      text = withoutXmlComments(Files.readString(folder.resolve("pom.xml")));
     } catch (IOException e) {
-      return false;
+      return List.of();
     }
+    List<Path> listed = new ArrayList<>();
     java.util.regex.Matcher module = MODULE.matcher(text);
     while (module.find()) {
       try {
-        Path listed = folder.resolve(module.group(2).trim()).normalize();
-        if (project.startsWith(listed)) {
-          return true;
-        }
+        listed.add(folder.resolve(module.group(2).trim()).normalize());
       } catch (java.nio.file.InvalidPathException e) {
         // Not a folder name; the other modules may still match.
       }
     }
-    return false;
+    return listed;
+  }
+
+  /** Whether Maven failed because a dependency is not in any repository it reads. */
+  static boolean unresolvedDependencies(IOException failure) {
+    String message = String.valueOf(failure.getMessage());
+    return message.contains("Could not resolve dependencies");
+  }
+
+  /**
+   * The folder of the Maven build that lists the project as a module (directly or through its
+   * modules' own lists), so it can build the project with the sibling modules it needs: the
+   * folders above it, up to the one holding {@code .git} and never past the home folder, and
+   * the parent POM's {@code relativePath} (SORMAS keeps its build in a sibling folder,
+   * {@code ../sormas-base}). The outermost one wins; null when none lists the project.
+   */
+  static Path mavenAggregator(Path project) {
+    String home = System.getProperty("user.home");
+    Path stop = home == null || home.isBlank() ? null : realPath(Path.of(home));
+    Path start = realPath(project);
+    List<Path> candidates = new ArrayList<>();
+    for (Path folder = start.getParent(); folder != null; folder = folder.getParent()) {
+      if (folder.equals(stop)) {
+        break;
+      }
+      candidates.add(folder);
+      if (Files.exists(folder.resolve(".git"))) {
+        break;
+      }
+    }
+    // The parent POM's folder only inside the same repository (or home folder) as the others.
+    Path parent = parentPomFolder(start);
+    Path top = candidates.isEmpty() ? null : candidates.get(candidates.size() - 1);
+    if (parent != null && top != null && parent.startsWith(top) && !candidates.contains(parent)
+        && !parent.equals(start)) {
+      candidates.add(parent);
+    }
+    Path found = null;
+    for (Path candidate : candidates) {
+      if (Files.isRegularFile(candidate.resolve("pom.xml"))
+          && modules(candidate, new java.util.HashSet<>(), 0).contains(start)
+          && (found == null || found.startsWith(candidate))) {
+        found = candidate;
+      }
+    }
+    return found;
+  }
+
+  /** The folder of the parent POM ({@code <relativePath>}, by default the folder above). */
+  private static Path parentPomFolder(Path project) {
+    try {
+      String pom = withoutXmlComments(Files.readString(project.resolve("pom.xml")));
+      int open = pom.indexOf("<parent>");
+      int close = pom.indexOf("</parent>", Math.max(open, 0));
+      if (open < 0 || close < 0) {
+        return null;
+      }
+      java.util.regex.Matcher relative = java.util.regex.Pattern
+          .compile("<relativePath>([^<]*)</relativePath>").matcher(pom.substring(open, close));
+      String path = relative.find() ? relative.group(1).trim() : "..";
+      if (path.isEmpty()) {
+        return null;
+      }
+      Path target = project.resolve(path).normalize();
+      Path folder = path.endsWith(".xml") ? target.getParent() : target;
+      return folder == null ? null : realPath(folder);
+    } catch (IOException | java.nio.file.InvalidPathException e) {
+      return null;
+    }
+  }
+
+  /** The module folders a pom.xml lists, and theirs in turn. */
+  private static Set<Path> modules(Path folder, Set<Path> seen, int depth) {
+    Set<Path> all = new LinkedHashSet<>();
+    if (depth > 8 || !seen.add(folder)) {
+      return all;
+    }
+    for (Path module : listedModules(folder)) {
+      Path listed = realPath(module);
+      all.add(listed);
+      all.addAll(modules(listed, seen, depth + 1));
+    }
+    return all;
   }
 
   /** The XML text without its comments, so a commented-out module doesn't count. */
@@ -467,9 +584,10 @@ final class ProjectBuild {
     return result.append(xml, from, xml.length()).toString();
   }
 
-  private void run(List<String> command, String toolName) throws IOException {
+  /** Runs the build tool in {@code folder}: the project, or the Maven build that lists it. */
+  private void run(List<String> command, String toolName, Path folder) throws IOException {
     ProcessBuilder builder = new ProcessBuilder(forCmd(command, isWindows()))
-        .directory(root.toFile())
+        .directory(folder.toFile())
         .redirectErrorStream(true);
     Process process;
     try {

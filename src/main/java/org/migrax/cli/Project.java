@@ -16,6 +16,7 @@ import org.migrax.runner.TargetSchema;
 import org.migrax.util.Log;
 import org.migrax.verify.ScratchDatabase;
 
+import java.io.File;
 import java.io.PrintStream;
 import java.math.BigInteger;
 import java.net.URLClassLoader;
@@ -796,12 +797,36 @@ final class Project implements AutoCloseable {
       // --no-build: reuse the dependencies resolved by the last build, if there was one.
       resolved = ProjectBuild.cachedClasspath(root);
     }
-    loader = result == null || result.classes() == null
-        ? ProjectContext.runtimeLoader(root, explicit, resolved)
-        : ProjectContext.runtimeLoader(root, explicit, resolved, result.classes(),
-            result.replaces());
+    boolean quick = result != null && result.classes() != null;
+    loader = ProjectContext.runtimeLoader(root, explicit, resolved,
+        quick ? result.classes() : null, quick ? result.replaces() : null, extraClasspath());
     compiled = compile;
     return loader;
+  }
+
+  /**
+   * The jars and folders of {@code migrax.extra-classpath} (path separator or comma between
+   * them, relative to the project): what the build leaves out because an application server
+   * brings it (SORMAS excludes Hibernate's classmate). One that doesn't exist is named in a
+   * warning, as the class loader would leave it out without a word.
+   */
+  private List<Path> extraClasspath() throws Exception {
+    String extra = setting(null, "extra-classpath");
+    if (blank(extra)) {
+      return List.of();
+    }
+    List<Path> entries = new ArrayList<>();
+    for (String entry : extra.split("[," + Pattern.quote(File.pathSeparator) + "]")) {
+      if (!entry.isBlank()) {
+        Path path = root.resolve(entry.strip()).toAbsolutePath().normalize();
+        if (!Files.exists(path)) {
+          Log.warn("migrax.extra-classpath names {}, which doesn't exist: it is left out.",
+              Log.terminalText(path.toString()));
+        }
+        entries.add(path);
+      }
+    }
+    return entries;
   }
 
   /**
