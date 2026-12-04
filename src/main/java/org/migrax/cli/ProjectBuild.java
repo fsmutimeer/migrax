@@ -347,6 +347,13 @@ final class ProjectBuild {
     command.add(executable("gradlew", "gradle"));
     command.add("-q");
     command.add("--console=plain");
+    // A daemon Gradle starts for Migrax stops after one idle minute instead of three hours, so
+    // it doesn't hold the build's memory (up to Fineract's 4 GB) long after Migrax ends. It is
+    // still reused by the next run within that minute (Lombok or Kotlin projects run Gradle
+    // after every entity edit: 4 s instead of 15 s on Jmix), and a daemon the user already runs
+    // is reused and keeps its own timeout. A timeout in gradle.properties applies to the user's
+    // own daemons, not to the ones Migrax starts.
+    command.add("-Dorg.gradle.daemon.idletimeout=60000");
     command.add("-I");
     command.add(fromRoot(initScript));
     // The init script reaches into projects in ways the configuration cache and Isolated

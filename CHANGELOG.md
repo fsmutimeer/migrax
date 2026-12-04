@@ -62,6 +62,10 @@ All notable changes to Migrax are listed here. The format follows
 
 ### Fixed
 
+- In a Gradle project, a Gradle daemon started for Migrax stops after one idle minute. Before,
+  it kept the build's memory (several GB for large projects) for up to three idle hours after
+  Migrax ended. Runs within that minute still reuse it, and a daemon you already run (your IDE's)
+  is reused and keeps its own timeout.
 - Jmix projects: the database settings of Jmix's main data store (`main.datasource.url`,
   `username`, `password`, and the `MAIN_DATASOURCE_*` variables) are read, and `import
   liquibase` lists `main.liquibase.*` settings among what to remove. Before, Migrax found no

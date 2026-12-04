@@ -255,6 +255,8 @@ class ProjectBuildTest {
         "-Dorg.gradle.unsafe.configuration-cache=false")) {
       assertTrue(arguments.contains(flag), arguments);
     }
+    // A daemon started for Migrax doesn't stay for three idle hours.
+    assertTrue(arguments.contains("-Dorg.gradle.daemon.idletimeout=60000"), arguments);
   }
 
   @Test
