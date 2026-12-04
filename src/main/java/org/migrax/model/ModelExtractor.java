@@ -298,7 +298,7 @@ public final class ModelExtractor {
       if (provider != null) {
         boolean eclipseLink = provider == Mode.ECLIPSELINK;
         String product = eclipseLink ? "EclipseLink" : "OpenJPA";
-        String version = eclipseLink ? eclipseLinkVersion(loader) : openJpaVersion(loader);
+        String version = providerVersion(loader, provider);
         if (version == null) {
           throw new IllegalStateException(product + " is not on the project classpath.");
         }
@@ -426,6 +426,17 @@ public final class ModelExtractor {
     }
     return eclipseLinkVersion(loader) != null ? Mode.ECLIPSELINK
         : openJpaVersion(loader) != null ? Mode.OPENJPA : null;
+  }
+
+  /**
+   * The version of the JPA provider {@link #jpaProvider} chose, or null when it is absent or
+   * none was chosen.
+   *
+   * @since 0.20.1
+   */
+  public static String providerVersion(ClassLoader loader, Mode provider) {
+    return provider == Mode.ECLIPSELINK ? eclipseLinkVersion(loader)
+        : provider == Mode.OPENJPA ? openJpaVersion(loader) : null;
   }
 
   /**

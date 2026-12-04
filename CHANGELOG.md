@@ -83,8 +83,12 @@ All notable changes to Migrax are listed here. The format follows
   `Converter` interface, instead of stopping (`--package io.jmix` stopped on Jmix's Oracle
   platform class). The error for a class that can't be loaded no longer repeats the package
   path.
-- `doctor` says when EclipseLink or OpenJPA reads the entities instead of "entities are read by
-  scanning JPA annotations".
+- `doctor` says when EclipseLink or OpenJPA reads the entities, also when `migrax.extractor`
+  chooses it in a project that has Hibernate too. Before, it said "entities are read by
+  scanning JPA annotations", or that Hibernate read them. The `Naming:` line now follows
+  "Project compiled" and is left out when EclipseLink or OpenJPA reads the entities, as their
+  names don't depend on it. When the provider `migrax.extractor` asks for is missing, the check
+  fails.
 - Hibernate 5.5 and 5.6 built for `jakarta.persistence` (`hibernate-core-jakarta`) are read
   through Hibernate's own mapping. Before, Migrax expected `javax.persistence` from any
   Hibernate 5, fell back to scanning annotations and could not read the entities.

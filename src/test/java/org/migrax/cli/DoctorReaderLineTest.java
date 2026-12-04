@@ -6,7 +6,10 @@ import org.migrax.model.ModelExtractor;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
-/** What doctor says reads the entities when Hibernate is absent (Jmix: EclipseLink). */
+/**
+ * What doctor says reads the entities when Hibernate is absent (Jmix: EclipseLink), or when
+ * migrax.extractor names the provider (Fineract).
+ */
 class DoctorReaderLineTest {
   @Test
   void namesTheProviderThatReadsTheEntities() {

@@ -26,8 +26,8 @@ $ migrax doctor
   [ok]    Build tool: maven
   [ok]    Entity package: com.example.shop
   [info]  Framework: Spring Boot
-  [info]  Naming: spring (must match Hibernate; ...)
   [ok]    Project compiled and dependencies resolved
+  [info]  Naming: spring (must match Hibernate; ...)
   [ok]    Hibernate 6.6.13.Final: entities are read from Hibernate's own mapping
   [ok]    Entities: 4 table(s) under com.example.shop (Hibernate 6.6.13.Final mapping)
   [ok]    Database URL: jdbc:postgresql://localhost:5432/shop
