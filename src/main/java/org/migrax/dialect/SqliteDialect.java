@@ -556,6 +556,12 @@ public final class SqliteDialect extends AbstractDialect {
   @Override
   public SchemaCatalog schemaCatalog() {
     return new SchemaCatalog() {
+      /** SQLite keeps a name as written and compares names without regard to case. */
+      @Override
+      public boolean caseInsensitiveNames(Connection connection) {
+        return true;
+      }
+
       @Override
       public void readChecksAndComments(Connection connection, String catalog, String schema,
                                         List<String> tables, Details details) {

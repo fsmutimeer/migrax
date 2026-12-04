@@ -118,6 +118,7 @@ migration.
 | Framework | URL | User / password |
 |---|---|---|
 | Spring Boot | `spring.datasource.url`, `spring.datasource.hikari.jdbc-url`, `SPRING_DATASOURCE_URL` | `spring.datasource.username` / `.password` |
+| Jmix | `main.datasource.url`, `MAIN_DATASOURCE_URL` | `main.datasource.username` / `.password` |
 | Quarkus | `quarkus.datasource.jdbc.url`, `QUARKUS_DATASOURCE_JDBC_URL` | `quarkus.datasource.username` / `.password` |
 | Micronaut | `datasources.default.url` (or the first data source), `DATASOURCES_DEFAULT_URL` | `datasources.default.username` / `.password` |
 | Helidon MP | `javax.sql.DataSource.<name>.dataSource.url` (or `jdbcUrl`, `URL`) | `...dataSource.user` / `...dataSource.password` |

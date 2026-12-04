@@ -18,6 +18,8 @@ public final class ProjectDatabaseConfig {
       "spring.datasource.url",
       "spring.datasource.hikari.jdbc-url",
       "spring.datasource.hikari.jdbcUrl",
+      // Jmix names its main data store "main".
+      "main.datasource.url",
       "datasources.default.url",
       "db.connection.url",
       "datasource.url",
@@ -30,6 +32,7 @@ public final class ProjectDatabaseConfig {
       "quarkus.datasource.username",
       "spring.datasource.username",
       "spring.datasource.hikari.username",
+      "main.datasource.username",
       "datasources.default.username",
       "db.connection.username",
       "datasource.username",
@@ -42,6 +45,7 @@ public final class ProjectDatabaseConfig {
       "quarkus.datasource.password",
       "spring.datasource.password",
       "spring.datasource.hikari.password",
+      "main.datasource.password",
       "datasources.default.password",
       "db.connection.password",
       "datasource.password",
@@ -65,8 +69,8 @@ public final class ProjectDatabaseConfig {
     String micronaut = micronautDataSource(config);
     return setting(overrides, "url", "migrax.url", "MIGRAX_DATABASE_URL",
         environmentKeys(List.of("QUARKUS_DATASOURCE_JDBC_URL", "QUARKUS_DATASOURCE_URL",
-            "SPRING_DATASOURCE_URL", "DATASOURCES_DEFAULT_URL"), helidon, "DATASOURCE_URL",
-            GENERIC_URL_VARIABLES),
+            "SPRING_DATASOURCE_URL", "MAIN_DATASOURCE_URL", "DATASOURCES_DEFAULT_URL"),
+            helidon, "DATASOURCE_URL", GENERIC_URL_VARIABLES),
         configKeys("migrax.url", URL_KEYS, helidon, HELIDON_URL_KEYS, micronaut, "url"), config,
         environment, skipped);
   }
@@ -80,14 +84,14 @@ public final class ProjectDatabaseConfig {
     String url = url(config, overrides, System::getenv, null);
     String user = setting(overrides, "user", "migrax.user", "MIGRAX_DATABASE_USER",
         environmentKeys(List.of("QUARKUS_DATASOURCE_USERNAME", "SPRING_DATASOURCE_USERNAME",
-            "DATASOURCES_DEFAULT_USERNAME"), helidon, "DATASOURCE_USER",
+            "MAIN_DATASOURCE_USERNAME", "DATASOURCES_DEFAULT_USERNAME"), helidon, "DATASOURCE_USER",
             List.of("DB_USERNAME", "DB_USER")),
         configKeys("migrax.user", USER_KEYS, helidon, HELIDON_USER_KEYS, micronaut, "username"),
         config);
     String password = setting(overrides, "password", "migrax.password", "MIGRAX_DATABASE_PASSWORD",
         environmentKeys(List.of("QUARKUS_DATASOURCE_PASSWORD", "SPRING_DATASOURCE_PASSWORD",
-            "DATASOURCES_DEFAULT_PASSWORD"), helidon, "DATASOURCE_PASSWORD",
-            List.of("DB_PASSWORD")),
+            "MAIN_DATASOURCE_PASSWORD", "DATASOURCES_DEFAULT_PASSWORD"), helidon,
+            "DATASOURCE_PASSWORD", List.of("DB_PASSWORD")),
         configKeys("migrax.password", PASSWORD_KEYS, helidon, HELIDON_PASSWORD_KEYS, micronaut,
             "password"), config);
     String locations = firstNonBlank(

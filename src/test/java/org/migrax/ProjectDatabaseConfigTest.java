@@ -34,6 +34,22 @@ class ProjectDatabaseConfigTest {
     assertEquals("secret", credentials.password());
   }
 
+  // Jmix names its main data store "main" (Jmix CRM).
+  @Test
+  void readsJmixMainDataStore() throws Exception {
+    Files.writeString(resources.resolve("application.properties"), """
+        main.datasource.url=jdbc:hsqldb:file:.jmix/hsqldb/crm
+        main.datasource.username=sa
+        main.datasource.password=pw
+        """);
+
+    var credentials = ProjectDatabaseConfig.load(resources, Map.of());
+
+    assertEquals("jdbc:hsqldb:file:.jmix/hsqldb/crm", credentials.url());
+    assertEquals("sa", credentials.user());
+    assertEquals("pw", credentials.password());
+  }
+
   @Test
   void readsQuarkusYamlDatasourceConfiguration() throws Exception {
     Files.writeString(resources.resolve("application.yaml"), """

@@ -3,6 +3,8 @@ package org.migrax.orm;
 import org.migrax.dialect.Dialect;
 import org.migrax.model.SchemaModel;
 
+import java.lang.annotation.Annotation;
+import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.net.URL;
@@ -11,6 +13,7 @@ import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -74,6 +77,7 @@ public final class EclipseLinkSchemaReader {
           .getConstructor().newInstance();
       EclipseLinkSchemaReader reader = new EclipseLinkSchemaReader();
       reader.ownLobTypes = dialect.largeObjectTypesFromOrm();
+      reader.jmixDecimals = "true".equals(settings.get(JMIX));
       return reader.convert(session, types, dialect.caseSensitiveTableNames());
     } finally {
       factory.getClass().getMethod("close").invoke(factory);
@@ -93,7 +97,12 @@ public final class EclipseLinkSchemaReader {
     unitProperties.putAll(properties);
     URL root = classes.get(0).getProtectionDomain().getCodeSource() == null ? null
         : classes.get(0).getProtectionDomain().getCodeSource().getLocation();
-    List<String> names = classes.stream().map(Class::getName).toList();
+    List<String> names = new ArrayList<>(classes.stream().map(Class::getName).toList());
+    for (String converter : converters(classes)) {
+      if (!names.contains(converter)) {
+        names.add(converter);
+      }
+    }
     Object info = Proxy.newProxyInstance(loader, new Class<?>[] {unitInfo}, (proxy, method, args) ->
         switch (method.getName()) {
           case "getPersistenceUnitName" -> "migrax";
@@ -121,6 +130,54 @@ public final class EclipseLinkSchemaReader {
     return create.invoke(provider, info, properties);
   }
 
+  /**
+   * The converter classes the classes' {@code @Convert} annotations name (on fields, methods and
+   * the class, in {@code @Converts} too), up their superclasses. With only the listed classes
+   * managed, EclipseLink doesn't find a converter in another package: Jmix's dynamic attributes
+   * convert with io.jmix.dynattr.impl.CategoryAttributeConfigurationConvertor.
+   */
+  static Set<String> converters(List<Class<?>> classes) {
+    Set<String> found = new LinkedHashSet<>();
+    for (Class<?> type : classes) {
+      for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+        List<Annotation> annotations = new ArrayList<>(List.of(c.getDeclaredAnnotations()));
+        try {
+          for (Field field : c.getDeclaredFields()) {
+            annotations.addAll(List.of(field.getDeclaredAnnotations()));
+          }
+          for (Method method : c.getDeclaredMethods()) {
+            annotations.addAll(List.of(method.getDeclaredAnnotations()));
+          }
+        } catch (LinkageError e) {
+          // A member's type can't be loaded: EclipseLink will say so itself.
+        }
+        for (Annotation annotation : annotations) {
+          addConverters(annotation, found);
+        }
+      }
+    }
+    return found;
+  }
+
+  private static void addConverters(Annotation annotation, Set<String> found) {
+    String type = annotation.annotationType().getName();
+    try {
+      if (type.endsWith("persistence.Convert")) {
+        Object converter = annotation.annotationType().getMethod("converter").invoke(annotation);
+        if (converter instanceof Class<?> c && c != void.class) {
+          found.add(c.getName());
+        }
+      } else if (type.endsWith("persistence.Converts")) {
+        Object value = annotation.annotationType().getMethod("value").invoke(annotation);
+        for (Object each : (Object[]) value) {
+          addConverters((Annotation) each, found);
+        }
+      }
+    } catch (ReflectiveOperationException | ClassCastException e) {
+      // Not the JPA annotation's shape: nothing to add.
+    }
+  }
+
   private static boolean interfaceExists(String name, ClassLoader loader) {
     try {
       Class.forName(name, false, loader);
@@ -140,6 +197,15 @@ public final class EclipseLinkSchemaReader {
 
   /** Whether large objects get EclipseLink's types (PostgreSQL, CockroachDB, MySQL, MariaDB). */
   private boolean ownLobTypes;
+
+  /** The reader setting ModelExtractor sets to "true" for a Jmix project. */
+  private static final String JMIX = "migrax.jmix";
+
+  /**
+   * Jmix: a BigDecimal without a precision is decimal(19,2), as Jmix Studio writes it. EclipseLink
+   * alone gives decimal(38,0) or the platform's, which drops the cents of a price.
+   */
+  private boolean jmixDecimals;
 
   private SchemaModel convert(DatabaseSessionImpl session, DatabasePlatform types,
                               boolean caseSensitiveTables) {
@@ -260,6 +326,10 @@ public final class EclipseLinkSchemaReader {
     if ("varchar".equals(logical)) {
       int size = field.getSize() > 0 ? field.getSize() : defaultSize(type, types, 255);
       length = size == 255 ? null : size;
+    } else if ("decimal".equals(logical) && field.getSize() <= 0 && jmixDecimals
+        && type == java.math.BigDecimal.class) {
+      precision = 19;
+      scale = 2;
     } else if ("decimal".equals(logical)) {
       precision = field.getSize() > 0 ? field.getSize() : defaultSize(type, types, 38);
       scale = field.getSize() > 0 ? field.getSubSize() : defaultSubSize(type, types);

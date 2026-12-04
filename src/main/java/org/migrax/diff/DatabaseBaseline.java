@@ -7,6 +7,7 @@ import org.migrax.plugin.DatabaseSchemaReader;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -23,8 +24,10 @@ public final class DatabaseBaseline {
 
   /**
    * The database schema, prepared for comparison with {@code entities}: the entities' sequences
-   * that already exist are included, and on databases that fold unquoted names, names that
-   * differ only in letter case are spelled as in the entities.
+   * that already exist are included; on databases that fold unquoted names or compare names
+   * without regard to case (SQL Server, SQLite), names that differ only in letter case are
+   * spelled as in the entities; and a one-column unique index the entities declare stays an
+   * index.
    *
    * @param schema the schema to read, or null for the connection's default
    */
@@ -71,11 +74,13 @@ public final class DatabaseBaseline {
     SchemaModel database = withTableSequenceRows(connection, schema,
         read.withSequencesFrom(entities, DatabaseSchemaReader.sequenceNames(connection)),
         entities);
-    if (!asIs && DatabaseSchemaReader.foldsNames(connection)) {
-      database = database.withNameCaseFrom(entities);
-    }
     // By connection: the product name doesn't tell CockroachDB or YugabyteDB from PostgreSQL.
     Optional<Dialect> dialect = Dialects.forConnection(connection);
+    // Where names are case-insensitive, CLIENT in the database is the entities' client.
+    if (!asIs && (DatabaseSchemaReader.foldsNames(connection)
+        || dialect.map(d -> d.schemaCatalog().caseInsensitiveNames(connection)).orElse(false))) {
+      database = database.withNameCaseFrom(entities);
+    }
     if (asIs) {
       // Only a baseline that rebuilds the database keeps standalone sequence defaults; the
       // first generate compares with the entities, which name no such sequences.
@@ -84,7 +89,52 @@ public final class DatabaseBaseline {
               .orElse(null));
     }
     boolean keepsComments = dialect.map(Dialect::keepsComments).orElse(true);
-    return withEntityChecks(withSequenceDefaults(database, entities), entities, keepsComments);
+    return withEntityChecks(withSequenceDefaults(withEntityUniqueIndexes(database, entities),
+        entities), entities, keepsComments);
+  }
+
+  /**
+   * A one-column unique index of the entities, where the database's is read as a unique column:
+   * the entities' index. The database reader takes such an index for the column's unique
+   * constraint, as Hibernate does, but EclipseLink keeps an {@code @Index(unique = true)} an
+   * index, and the first generate dropped the constraint to add the same index again (Jmix CRM:
+   * IDX_USER__ON_USERNAME on SQL Server).
+   */
+  private static SchemaModel withEntityUniqueIndexes(SchemaModel database, SchemaModel entities) {
+    List<SchemaModel.Table> tables = new ArrayList<>();
+    for (SchemaModel.Table table : database.tables()) {
+      SchemaModel.Table entity = entityTable(entities, table.name());
+      // By column: of two unique indexes on one column, the last is taken.
+      Map<String, SchemaModel.Index> adopted = new HashMap<>();
+      for (SchemaModel.Index index : entity == null ? List.<SchemaModel.Index>of()
+          : entity.indexes()) {
+        if (!index.unique() || index.where() != null || index.columns().size() != 1
+            || !index.details().equals(SchemaModel.IndexDetails.NONE)) {
+          continue;
+        }
+        SchemaModel.Column column = entityColumn(table, index.columns().get(0));
+        SchemaModel.Column declared = entityColumn(entity, index.columns().get(0));
+        if (column != null && column.unique() && declared != null && !declared.unique()) {
+          adopted.put(column.name(), new SchemaModel.Index(index.name(),
+              List.of(column.name()), true));
+        }
+      }
+      if (adopted.isEmpty()) {
+        tables.add(table);
+        continue;
+      }
+      List<SchemaModel.Column> columns = table.columns().stream()
+          .map(c -> !adopted.containsKey(c.name()) ? c : new SchemaModel.Column(c.name(),
+              c.sqlType(), c.nullable(), c.length(), c.precision(), c.scale(), c.defaultValue(),
+              false, c.identity(), c.sequenceName(), c.logicalType(), c.comment(),
+              c.generated()))
+          .toList();
+      List<SchemaModel.Index> indexes = new ArrayList<>(table.indexes());
+      indexes.addAll(adopted.values());
+      tables.add(new SchemaModel.Table(table.name(), columns, table.primaryKey(), indexes,
+          table.foreignKeys(), table.checks(), table.comment()));
+    }
+    return new SchemaModel(tables, database.sequences());
   }
 
   /**

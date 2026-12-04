@@ -764,7 +764,8 @@ final class ImportLeftovers {
                                  List<Leftover> found) {
     String name = key.startsWith("%") && key.indexOf('.') > 0
         ? key.substring(key.indexOf('.') + 1) : key; // Quarkus profile: %prod.quarkus...
-    for (String prefix : List.of("spring." + tool, "quarkus." + tool, tool)) {
+    // Jmix: main.liquibase.* for its main data store.
+    for (String prefix : List.of("spring." + tool, "quarkus." + tool, "main." + tool, tool)) {
       boolean matches = name.regionMatches(true, 0, prefix, 0, prefix.length())
           && (name.length() == prefix.length() || name.charAt(prefix.length()) == '.');
       if (matches) {

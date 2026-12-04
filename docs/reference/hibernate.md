@@ -71,6 +71,12 @@ strategies need:
 - A plain `@GeneratedValue` (or `TABLE`): EclipseLink's `SEQUENCE` table and its row for each
   generator.
 
+In a Jmix application, Jmix's own converters apply to your entities, as they do when the
+application runs: a `FileRef` attribute is a text column. A `BigDecimal` without a precision is
+`decimal(19,2)`, as Jmix Studio writes it. Migrax reads your application's entities only: the
+tables of Jmix's add-ons (security, audit, reports, dynamic attributes) come from Jmix's own
+changelogs.
+
 Tested versions: 2.7.15 (`javax.persistence`), 3.0.4 and 4.0.4 (`jakarta.persistence`). The
 same fixture project is generated, migrated and verified, and then EclipseLink itself saves and
 reads every kind of entity against the migrated database. EclipseLink has no schema validation,

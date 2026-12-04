@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -40,6 +41,8 @@ public final class ModelExtractor {
   /** Hibernate 4 builds its mapping with Configuration, not Metadata. */
   private static final String HIBERNATE4_READER = "org.migrax.orm.Hibernate4SchemaReader";
   private static final String ECLIPSELINK_READER = "org.migrax.orm.EclipseLinkSchemaReader";
+  /** The reader setting that tells the EclipseLink reader the project is a Jmix application. */
+  private static final String JMIX = "migrax.jmix";
   private static final String OPENJPA_READER = "org.migrax.orm.OpenJpaSchemaReader";
   private static final String SPRING_DATA_JDBC_READER =
       "org.migrax.orm.SpringDataJdbcSchemaReader";
@@ -291,11 +294,7 @@ public final class ModelExtractor {
       if (readsMicronautData(loader, basePackage, mode)) {
         return readMicronautData(loader, basePackage, dialect, hibernateSettings);
       }
-      // Without Hibernate: the project's EclipseLink, else its OpenJPA.
-      boolean otherProvider = mode == Mode.AUTO && !readsMapping(hibernateVersion(loader));
-      Mode provider = mode == Mode.ECLIPSELINK || mode == Mode.OPENJPA ? mode
-          : otherProvider && eclipseLinkVersion(loader) != null ? Mode.ECLIPSELINK
-          : otherProvider && openJpaVersion(loader) != null ? Mode.OPENJPA : null;
+      Mode provider = jpaProvider(loader, mode);
       if (provider != null) {
         boolean eclipseLink = provider == Mode.ECLIPSELINK;
         String product = eclipseLink ? "EclipseLink" : "OpenJPA";
@@ -411,6 +410,25 @@ public final class ModelExtractor {
   }
 
   /**
+   * The JPA provider whose own mapping is read: the one {@code mode} names, or in
+   * {@link Mode#AUTO} without a Hibernate Migrax reads, the project's EclipseLink, else its
+   * OpenJPA. Null for Hibernate or the annotation scan.
+   *
+   * @return {@link Mode#ECLIPSELINK}, {@link Mode#OPENJPA} or null
+   * @since 0.20.1
+   */
+  public static Mode jpaProvider(ClassLoader loader, Mode mode) {
+    if (mode == Mode.ECLIPSELINK || mode == Mode.OPENJPA) {
+      return mode;
+    }
+    if (mode != Mode.AUTO || readsMapping(hibernateVersion(loader))) {
+      return null;
+    }
+    return eclipseLinkVersion(loader) != null ? Mode.ECLIPSELINK
+        : openJpaVersion(loader) != null ? Mode.OPENJPA : null;
+  }
+
+  /**
    * EclipseLink's version on the class loader, or null when EclipseLink is absent.
    *
    * @since 0.6.0
@@ -442,11 +460,22 @@ public final class ModelExtractor {
   private static SchemaModel readWithProvider(String adapter, ClassLoader loader,
                                               String basePackage, Dialect dialect,
                                               Map<String, String> settings) throws Exception {
-    List<Class<?>> classes = new ArrayList<>(JpaExtractor.scanEntities(loader, basePackage));
+    Set<Class<?>> classes = new LinkedHashSet<>(JpaExtractor.scanEntities(loader, basePackage));
     classes.addAll(JpaExtractor.scanAnnotated(loader, basePackage, "Embeddable"));
     classes.addAll(JpaExtractor.scanAnnotated(loader, basePackage, "MappedSuperclass"));
     classes.addAll(JpaExtractor.scanAnnotated(loader, basePackage, "Converter"));
-    return readWithAdapter(adapter, loader, classes, dialect, settings);
+    boolean jmix = adapter.equals(ECLIPSELINK_READER) && !classes.isEmpty()
+        && JmixProject.present(loader);
+    if (!jmix) {
+      return readWithAdapter(adapter, loader, new ArrayList<>(classes), dialect, settings);
+    }
+    // Jmix: its converters (FileRef stored as text) apply to the application's entities, and a
+    // BigDecimal without a precision is decimal(19,2), as Jmix Studio writes it.
+    classes.addAll(JmixProject.converters(loader, basePackage));
+    Map<String, String> jmixSettings = settings == null ? new HashMap<>()
+        : new HashMap<>(settings);
+    jmixSettings.put(JMIX, "true");
+    return readWithAdapter(adapter, loader, new ArrayList<>(classes), dialect, jmixSettings);
   }
 
   /**

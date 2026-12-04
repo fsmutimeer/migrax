@@ -386,6 +386,19 @@ public final class SqlServerDialect extends AbstractDialect {
         return "dbo";
       }
 
+      /**
+       * By the database's collation: the default (SQL_Latin1_General_CP1_CI_AS) compares
+       * names case-insensitively, a _CS_ one doesn't. Jmix CRM's tables were created as
+       * CLIENT, its EclipseLink entities say client.
+       */
+      @Override
+      public boolean caseInsensitiveNames(Connection connection) {
+        List<String[]> rows = query(connection, "SELECT CAST(DATABASEPROPERTYEX(DB_NAME(), "
+            + "'Collation') AS nvarchar(128))");
+        return !rows.isEmpty() && rows.get(0)[0] != null
+            && rows.get(0)[0].toUpperCase(java.util.Locale.ROOT).contains("_CI");
+      }
+
       @Override
       public void readChecksAndComments(Connection connection, String catalog, String schema,
                                         List<String> tables, Details details) {

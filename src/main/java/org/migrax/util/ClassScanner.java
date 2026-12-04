@@ -29,9 +29,11 @@ public final class ClassScanner {
    * annotations its callers' filters accept (JpaExtractor.scanEntities and scanAnnotated,
    * ModelExtractor's Spring Data JDBC aggregates), matched by simple name as those filters do.
    * A new filter needs its marker here, or classes it accepts that fail to load are skipped.
+   * The converter marker is the JPA {@code @Converter} only: Jmix's JmixOraclePlatform names
+   * EclipseLink's own {@code .../converters/Converter} interface and stopped a scan of io.jmix.
    */
   private static final List<String> MARKERS = List.of("/Entity;", "/Embeddable;",
-      "/MappedSuperclass;", "/Converter;", "/MappedEntity;",
+      "/MappedSuperclass;", "persistence/Converter;", "/MappedEntity;",
       "Lorg/springframework/data/relational/core/mapping/Table;",
       "org/springframework/data/repository/");
 
@@ -138,6 +140,8 @@ public final class ClassScanner {
     String prefix = connection.getEntryName() == null ? path + "/"
         : connection.getEntryName().replaceAll("/?$", "/");
     String root = prefix.substring(0, prefix.length() - path.length() - 1);
+    String jarUrl = url.toString();
+    jarUrl = jarUrl.contains("!/") ? jarUrl.substring(0, jarUrl.lastIndexOf("!/")) : jarUrl;
     try (var jar = connection.getJarFile()) {
       var entries = jar.entries();
       while (entries.hasMoreElements()) {
@@ -146,7 +150,8 @@ public final class ClassScanner {
             && entry.getName().endsWith(".class")) {
           String className = entry.getName().substring(root.length()).replace('/', '.');
           className = className.substring(0, className.length() - 6);
-          add(className, url + "!/" + entry.getName(), loader, filter, found, skipUnmapped);
+          add(className, jarUrl + "!/" + entry.getName(), loader, filter, found,
+              skipUnmapped);
         }
       }
     }

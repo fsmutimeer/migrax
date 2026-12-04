@@ -62,6 +62,29 @@ All notable changes to Migrax are listed here. The format follows
 
 ### Fixed
 
+- Jmix projects: the database settings of Jmix's main data store (`main.datasource.url`,
+  `username`, `password`, and the `MAIN_DATASOURCE_*` variables) are read, and `import
+  liquibase` lists `main.liquibase.*` settings among what to remove. Before, Migrax found no
+  database URL.
+- On SQL Server, whose default collation compares names without regard to case, the first
+  `generate` takes `CLIENT` in the database for the entities' `client`. Before, with entities
+  read through EclipseLink (names in lower case), it planned to create every table again and
+  drop the existing ones.
+- Jmix projects: Jmix's own converters apply to the application's entities, so a `FileRef`
+  attribute is a text column (`varchar`, as Jmix stores it) instead of `varbinary(max)`, and a
+  `BigDecimal` without a precision is `decimal(19,2)`, as Jmix Studio writes it. Before, the
+  application failed to save files on a database Migrax built, and prices lost their cents.
+- EclipseLink reads entities whose `@Convert` names a converter in another package. Before, it
+  stopped with "The converter class ... was not found" and Migrax scanned the annotations
+  instead.
+- The first `generate` no longer drops a column's unique constraint to add the same one-column
+  unique index again, when the entities declare it as `@Index(unique = true)` (EclipseLink).
+- A package scan skips a class that can't be loaded when it only names EclipseLink's own
+  `Converter` interface, instead of stopping (`--package io.jmix` stopped on Jmix's Oracle
+  platform class). The error for a class that can't be loaded no longer repeats the package
+  path.
+- `doctor` says when EclipseLink or OpenJPA reads the entities instead of "entities are read by
+  scanning JPA annotations".
 - Hibernate 5.5 and 5.6 built for `jakarta.persistence` (`hibernate-core-jakarta`) are read
   through Hibernate's own mapping. Before, Migrax expected `javax.persistence` from any
   Hibernate 5, fell back to scanning annotations and could not read the entities.

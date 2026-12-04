@@ -126,7 +126,7 @@ record HibernateMappingFiles(List<String> resources, List<String> classes,
   }
 
   /** An XML parser that never loads a DTD or an external entity. */
-  private static javax.xml.parsers.DocumentBuilder parser() throws Exception {
+  static javax.xml.parsers.DocumentBuilder parser() throws Exception {
     // The JDK's own parser: the project's (an old Xerces in OpenMRS) may not know the settings.
     DocumentBuilderFactory factory = DocumentBuilderFactory.newDefaultInstance();
     factory.setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true);

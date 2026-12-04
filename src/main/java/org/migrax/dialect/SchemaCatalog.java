@@ -126,6 +126,19 @@ public class SchemaCatalog {
   }
 
   /**
+   * Whether the database compares names without regard to case although it keeps them as
+   * written, so {@code CLIENT} and {@code client} name the same table. The first generate then
+   * takes the entities' spelling, as where the database folds names. The default is false.
+   *
+   * @param connection the connection
+   * @return true when names are compared case-insensitively
+   * @since 0.20.1
+   */
+  public boolean caseInsensitiveNames(Connection connection) {
+    return false;
+  }
+
+  /**
    * The definitions of the schema's own functions that the model's generated columns, defaults
    * and checks call, so a baseline can create them before its tables (DHIS2's
    * organisationunit.path is computed by its own ou_path_join). Functions an extension owns are

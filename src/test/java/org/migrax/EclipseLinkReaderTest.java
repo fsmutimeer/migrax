@@ -52,4 +52,18 @@ class EclipseLinkReaderTest {
     assertTrue(model.tables().stream().anyMatch(t -> t.name().equals("TAG")),
         model.tables().toString());
   }
+
+  // Jmix CRM: CategoryAttribute converts with a class outside the scanned packages, which
+  // EclipseLink reported as "not found" and the annotation scan took over.
+  @Test
+  void findsAConverterOutsideTheEntityPackage() throws Exception {
+    ModelExtractor.Result result = ModelExtractor.extract(
+        Thread.currentThread().getContextClassLoader(), "org.migrax.eclipselinkfixtures",
+        NamingStrategy.JPA, Dialects.byName("postgresql"), Map.of(),
+        ModelExtractor.Mode.ECLIPSELINK);
+    SchemaModel.Column tags = result.model().table("note").column("tags");
+    assertNotNull(tags, result.model().tables().toString());
+    assertTrue(tags.sqlType().toLowerCase(java.util.Locale.ROOT).startsWith("varchar"),
+        tags.sqlType());
+  }
 }
