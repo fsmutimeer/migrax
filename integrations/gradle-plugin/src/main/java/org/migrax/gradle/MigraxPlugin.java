@@ -182,6 +182,6 @@ public class MigraxPlugin implements Plugin<Project> {
     } catch (IOException ignored) {
       // Fall back below.
     }
-    return properties.getProperty("version", "0.21.0");
+    return properties.getProperty("version", "0.21.1-SNAPSHOT");
   }
 }
