@@ -57,7 +57,7 @@ public final class ClasspathMigrations {
    * ({@code db/migration}, {@code classpath:db/migration}) and folders on disk
    * ({@code filesystem:<path>}). The Java API and the drift check at startup read them so.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static List<Migration> loadLocations(ClassLoader loader, List<String> locations)
       throws Exception {

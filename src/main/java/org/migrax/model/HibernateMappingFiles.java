@@ -27,7 +27,7 @@ import org.w3c.dom.NodeList;
  * @param resources hbm.xml class path resources, such as {@code org/shop/Order.hbm.xml}
  * @param classes annotated classes that hibernate.cfg.xml lists by name
  * @param properties the {@code <property>} settings of hibernate.cfg.xml
- * @since 0.20.1
+ * @since 0.21.0
  */
 record HibernateMappingFiles(List<String> resources, List<String> classes,
                              Map<String, String> properties) {

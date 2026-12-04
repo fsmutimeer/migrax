@@ -18,7 +18,7 @@ pluginManagement {
 ```kotlin title="build.gradle.kts"
 plugins {
     java
-    id("org.migrax") version "0.20.0"
+    id("org.migrax") version "0.21.0"
 }
 
 repositories {

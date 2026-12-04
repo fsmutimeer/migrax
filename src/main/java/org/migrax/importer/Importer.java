@@ -48,7 +48,7 @@ public final class Importer {
   }
 
   /**
-   * Records Flyway's history without writing a baseline: the import before 0.20.1.
+   * Records Flyway's history without writing a baseline: the import before 0.21.0.
    *
    * @see #flyway(Connection, Dialect, Path, String, String, SchemaModel)
    */
@@ -73,7 +73,7 @@ public final class Importer {
    * @param dialect the database's dialect, or null to write no baseline
    * @param schema the schema read, or null for the connection's default
    * @param entities the project's entity model, or null to read the tables only
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static Report flyway(Connection connection, Dialect dialect, Path folder,
                               String historyTable, String schema, SchemaModel entities)
@@ -295,7 +295,7 @@ public final class Importer {
   /**
    * The migration tool whose history table the database has: "flyway", "liquibase", or null.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static String managedBy(Connection connection) {
     // From the table list: no query fails (and gets logged) on the usual database without one.
@@ -360,7 +360,7 @@ public final class Importer {
    * @param baselineName the migration's file name, with or without {@code .sql}
    * @param schema the schema read, or null for the connection's default
    * @param entities the project's entity model, or null to read the tables only
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static Report database(Connection connection, Dialect dialect, Path folder,
                                 String baselineName, String schema, SchemaModel entities)
@@ -443,7 +443,7 @@ public final class Importer {
    *
    * @param changelogTables tables the changelogs' {@code loadData} or {@code insert} changes
    *     fill, as written there
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static Report liquibase(Connection connection, Dialect dialect, Path folder,
                                  String baselineName, String schema, SchemaModel entities,
@@ -458,7 +458,7 @@ public final class Importer {
    *
    * @param historyTable Liquibase's history table, or null for DATABASECHANGELOG or a table
    *     with its columns
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static Report liquibase(Connection connection, Dialect dialect, Path folder,
                                  String baselineName, String schema, SchemaModel entities,

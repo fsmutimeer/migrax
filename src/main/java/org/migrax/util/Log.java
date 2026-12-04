@@ -57,7 +57,7 @@ public final class Log {
   /**
    * Like {@link #warnOnce}, for information.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static void infoOnce(String key, String pattern, Object... args) {
     if (WARNED.add("info " + key)) {

@@ -326,7 +326,7 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
    * The column that is the table's whole primary key, or null when the key has several columns
    * or there is none. A unique constraint on it adds nothing.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static String soleKeyColumn(Table table) {
     return table.primaryKey() != null && table.primaryKey().columns().size() == 1
@@ -364,7 +364,7 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
    *
    * @param expression the SQL expression, without the outer parentheses
    * @param stored whether the value is stored (STORED, PERSISTED) rather than computed on read
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public record Generated(String expression, boolean stored) {
     public Generated { Objects.requireNonNull(expression, "expression"); }
@@ -374,12 +374,12 @@ public record SchemaModel(List<Table> tables, List<Sequence> sequences) {
    * A column.
    *
    * @param comment the column comment, or null (since 0.5.0)
-   * @param generated how the database computes the column, or null (since 0.20.1)
+   * @param generated how the database computes the column, or null (since 0.21.0)
    */
   public record Column(String name, String sqlType, boolean nullable, Integer length, Integer precision, Integer scale, String defaultValue, boolean unique, boolean identity, String sequenceName, String logicalType, String comment, Generated generated) {
     public Column { comment = blankToNull(comment); }
     public Column(String name, String sqlType, boolean nullable, Integer length, Integer precision, Integer scale, String defaultValue, boolean unique, boolean identity, String sequenceName, String logicalType, String comment) { this(name, sqlType, nullable, length, precision, scale, defaultValue, unique, identity, sequenceName, logicalType, comment, null); }
-    /** As before 0.20.1 for plain columns, so recorded schema readings stay as they were. */
+    /** As before 0.21.0 for plain columns, so recorded schema readings stay as they were. */
     @Override public String toString() { return "Column[name=" + name + ", sqlType=" + sqlType + ", nullable=" + nullable + ", length=" + length + ", precision=" + precision + ", scale=" + scale + ", defaultValue=" + defaultValue + ", unique=" + unique + ", identity=" + identity + ", sequenceName=" + sequenceName + ", logicalType=" + logicalType + ", comment=" + comment + (generated == null ? "" : ", generated=" + generated) + "]"; }
     public Column(String name, String sqlType, boolean nullable, Integer length, Integer precision, Integer scale, String defaultValue, boolean unique, boolean identity, String sequenceName, String logicalType) { this(name, sqlType, nullable, length, precision, scale, defaultValue, unique, identity, sequenceName, logicalType, null); }
     public Column(String name,String sqlType,boolean nullable,Integer length,Integer precision,Integer scale,String defaultValue,boolean unique){this(name,sqlType,nullable,length,precision,scale,defaultValue,unique,false,null,sqlType);}

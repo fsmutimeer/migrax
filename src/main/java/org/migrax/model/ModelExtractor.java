@@ -33,7 +33,7 @@ public final class ModelExtractor {
   public static final String EXCLUDE_TABLES = "migrax.exclude-tables";
   /**
    * The reader setting Migrax fills itself with the hbm.xml mapping resources Hibernate reads
-   * next to the annotated classes, comma-separated (since 0.20.1).
+   * next to the annotated classes, comma-separated (since 0.21.0).
    */
   public static final String HBM_MAPPINGS = "migrax.hbm-mappings";
   private static final String ADAPTER_PACKAGE = "org.migrax.orm.";
@@ -163,7 +163,7 @@ public final class ModelExtractor {
    * SingleEvent.hbm.xml names two keys fk_singleevent_notes_eventid, so the second
    * {@code ADD CONSTRAINT} failed and plan dropped and re-added the key on every run.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   static Result uniqueForeignKeyNames(Result result) {
     List<SchemaModel.Table> tables = new ArrayList<>();
@@ -228,7 +228,7 @@ public final class ModelExtractor {
    * ({@code migrax.exclude-entities}, comma-separated class names), in the form
    * {@link org.migrax.util.ClassScanner} takes: {@code com.shop,!com.shop.LegacyOrder}.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static String withoutEntities(String packages, String setting) {
     if (packages == null || setting == null || setting.isBlank()) {
@@ -367,7 +367,7 @@ public final class ModelExtractor {
    * jakarta builds of Hibernate 5.5 and 5.6 (hibernate-core-jakarta, used by DHIS2), whose
    * persistence provider implements jakarta.persistence.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static String persistencePackage(ClassLoader loader, String version) {
     String byVersion = persistencePackage(version);
@@ -415,7 +415,7 @@ public final class ModelExtractor {
    * OpenJPA. Null for Hibernate or the annotation scan.
    *
    * @return {@link Mode#ECLIPSELINK}, {@link Mode#OPENJPA} or null
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static Mode jpaProvider(ClassLoader loader, Mode mode) {
     if (mode == Mode.ECLIPSELINK || mode == Mode.OPENJPA) {
@@ -432,7 +432,7 @@ public final class ModelExtractor {
    * The version of the JPA provider {@link #jpaProvider} chose, or null when it is absent or
    * none was chosen.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static String providerVersion(ClassLoader loader, Mode provider) {
     return provider == Mode.ECLIPSELINK ? eclipseLinkVersion(loader)
@@ -743,7 +743,7 @@ public final class ModelExtractor {
    * Whether the project maps entities in hbm.xml files under the entity package, or lists them
    * in hibernate.cfg.xml, which the annotation scan doesn't see.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static boolean hasHbmMappings(ClassLoader loader, String basePackage) {
     try {
@@ -757,7 +757,7 @@ public final class ModelExtractor {
   /**
    * The hbm.xml resources in the reader settings ({@link #HBM_MAPPINGS}), in order.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static List<String> hbmMappings(Map<String, String> settings) {
     String value = settings == null ? null : settings.get(HBM_MAPPINGS);

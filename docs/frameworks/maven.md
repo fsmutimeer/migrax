@@ -15,7 +15,7 @@ you prefer not to install the CLI.
     <plugin>
       <groupId>org.migrax</groupId>
       <artifactId>migrax</artifactId>
-      <version>0.20.0</version>
+      <version>0.21.0</version>
     </plugin>
   </plugins>
 </build>
@@ -35,7 +35,7 @@ dependency), add it to the plugin:
 <plugin>
   <groupId>org.migrax</groupId>
   <artifactId>migrax</artifactId>
-  <version>0.20.0</version>
+  <version>0.21.0</version>
   <dependencies>
     <dependency>
       <groupId>org.postgresql</groupId>

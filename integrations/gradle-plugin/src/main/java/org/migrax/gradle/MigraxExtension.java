@@ -31,7 +31,7 @@ public abstract class MigraxExtension {
 
   /**
    * Migrax version used to run the tasks; defaults to the plugin's version. The tasks pass the
-   * classpath as {@code --classpath @<file>}, which needs Migrax 0.20.1 or newer.
+   * classpath as {@code --classpath @<file>}, which needs Migrax 0.21.0 or newer.
    */
   public abstract Property<String> getVersion();
 }

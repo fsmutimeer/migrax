@@ -581,7 +581,7 @@ public final class ProjectDatabaseConfig {
    * Whether a Hibernate or JPA setting stays away from reading the entities: connections, pools,
    * schema export (which would change a database) and SQL logging.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static boolean notForReading(String key) {
     return key.startsWith("hibernate.connection.")
@@ -670,7 +670,7 @@ public final class ProjectDatabaseConfig {
    * {@code -Dmigrax.naming}, {@code MIGRAX_NAMING}, {@code migrax.naming}, or a Hibernate naming
    * strategy in the application config.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static boolean namingConfigured(Path resourcesDirectory, String override)
       throws IOException {
