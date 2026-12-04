@@ -143,6 +143,21 @@ public class SchemaCatalog {
   }
 
   /**
+   * What the schema holds besides tables, indexes and sequences, which a baseline written from
+   * it doesn't carry: kind ("function", "trigger", "view", ...) to names. SORMAS keeps the
+   * history of its main tables with 212 triggers and a versioning function; a new database
+   * built from the baseline alone would silently keep none. The default finds none.
+   *
+   * @param connection the connection
+   * @param schema the schema read, or null for the connection's default
+   * @return the names by kind, in a stable order; empty when there are none or can't be read
+   * @since 0.20.1
+   */
+  public Map<String, List<String>> otherObjects(Connection connection, String schema) {
+    return Map.of();
+  }
+
+  /**
    * The schema's sequences that no column owns (not a {@code serial} column's), by lower-case
    * name, with their start and increment. A column whose default takes the next value of one is
    * no identity column: a baseline keeps its {@code DEFAULT} and creates the sequence (DHIS2's

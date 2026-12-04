@@ -65,6 +65,16 @@ public final class CockroachDialect extends PostgresDialect {
         return null;
       }
 
+      /**
+       * None: CockroachDB's pg_depend can't tell an extension's objects from the schema's own,
+       * as for extensionObjects, so the import names none rather than wrong ones.
+       */
+      @Override
+      public java.util.Map<String, java.util.List<String>> otherObjects(Connection connection,
+                                                                       String schema) {
+        return java.util.Map.of();
+      }
+
       /** CockroachDB partitions rows of one table; it has no partition tables to leave out. */
       @Override
       public Set<String> partitions(Connection connection, String schema) {

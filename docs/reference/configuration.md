@@ -62,6 +62,7 @@ in values are resolved from the environment.
 | Check constraints for enum columns | `MIGRAX_ENUM_CHECKS`, `migrax.enum-checks` (`true` / `false`) | `false` ([details](../guides/changing-entities.md#enum-columns)) |
 | Tables an entity maps that Migrax leaves out (comma-separated) | `MIGRAX_EXCLUDE_TABLES`, `migrax.exclude-tables` | none ([details](../guides/changing-entities.md#tables-that-should-not-exist)) |
 | Entity classes Migrax leaves out, full class names (comma-separated) | `MIGRAX_EXCLUDE_ENTITIES`, `migrax.exclude-entities` | none ([details](../guides/changing-entities.md#several-entities-on-one-table)) |
+| Jars or class folders to add to the project's classpath, for classes the build leaves out because the application server brings them (path separator or comma between them, relative to the project) | `MIGRAX_EXTRA_CLASSPATH`, `migrax.extra-classpath` | none |
 | Compile edited Java files without Maven or Gradle | `MIGRAX_QUICK_COMPILE`, `-Dmigrax.quick-compile` (`true` / `false`) | `true` ([details](#the-migrax-folder)) |
 | SQL dialect | `--dialect` | from the database URL |
 | Java migration package | `--java-package`, `migrax.java-package` | `db.migration` |

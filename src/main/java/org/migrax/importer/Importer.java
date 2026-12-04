@@ -369,8 +369,47 @@ public final class Importer {
     SchemaModel current = writeBaseline(connection, dialect, file, schema, entities,
         "Baseline imported from the database on " + LocalDate.now() + ".");
     int recorded = new MigrationRunner().markApplied(connection, List.of(Migration.load(file)));
-    return new Report(recorded, List.of("Wrote " + file.getFileName() + " with "
-        + current.tables().size() + " table(s) from the current schema."), file);
+    List<String> notes = new ArrayList<>();
+    notes.add("Wrote " + file.getFileName() + " with " + current.tables().size()
+        + " table(s) from the current schema.");
+    otherObjectsNote(connection, dialect, schema).ifPresent(notes::add);
+    return new Report(recorded, notes, file);
+  }
+
+  /**
+   * What the database has that the baseline doesn't carry (functions, triggers, views...): a
+   * new database built from the baseline would quietly be without them (SORMAS's history
+   * triggers).
+   */
+  private static java.util.Optional<String> otherObjectsNote(Connection connection,
+                                                             Dialect dialect, String schema) {
+    if (dialect == null) {
+      return java.util.Optional.empty();
+    }
+    Map<String, List<String>> objects = dialect.schemaCatalog().otherObjects(connection, schema);
+    return objects.isEmpty() ? java.util.Optional.empty()
+        : java.util.Optional.of(describe(objects));
+  }
+
+  /**
+   * The note for the database's other objects, by kind: at most three names of each kind, the
+   * kinds joined with "and".
+   */
+  static String describe(Map<String, List<String>> objects) {
+    List<String> parts = new ArrayList<>();
+    objects.forEach((kind, names) -> {
+      int shown = Math.min(names.size(), 3);
+      parts.add(names.size() + " " + kind + (names.size() == 1 ? "" : "s") + " ("
+          + Log.terminalText(String.join(", ", names.subList(0, shown)))
+          + (names.size() > shown ? ", ..." : "") + ")");
+    });
+    String listed = parts.size() == 1 ? parts.get(0)
+        : String.join(", ", parts.subList(0, parts.size() - 1)) + " and "
+            + parts.get(parts.size() - 1);
+    return "The database also has " + listed + ". The baseline has the tables and the functions "
+        + "their defaults, generated columns and checks call: a new database built from it would "
+        + "be without the others. Put what it needs in a migration of its own ('migrax new "
+        + "<name>').";
   }
 
   /**
@@ -457,6 +496,7 @@ public final class Importer {
           + " (loadData or insert). The baseline has the schema only, so a new database starts"
           + " without them: put the rows it needs in a migration ('migrax new <name>').");
     }
+    otherObjectsNote(connection, dialect, schema).ifPresent(notes::add);
     return new Report(recorded, notes, file);
   }
 
