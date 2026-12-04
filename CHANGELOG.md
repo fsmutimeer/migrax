@@ -6,6 +6,8 @@ All notable changes to Migrax are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.21.0] - 2026-12-04
+
 ### Added
 
 - `migrax import database` adopts a database that no migration tool built (made by hand, by
@@ -1653,7 +1655,8 @@ First release.
 - **Command line.** Installers for Windows, macOS and Linux; works from any service folder
   without configuration.
 
-[Unreleased]: https://github.com/fsmutimeer/migrax/compare/v0.20.0...HEAD
+[Unreleased]: https://github.com/fsmutimeer/migrax/compare/v0.21.0...HEAD
+[0.21.0]: https://github.com/fsmutimeer/migrax/compare/v0.20.0...v0.21.0
 [0.20.0]: https://github.com/fsmutimeer/migrax/compare/v0.19.0...v0.20.0
 [0.20.0-rc.5]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.4...v0.20.0-rc.5
 [0.20.0-rc.4]: https://github.com/fsmutimeer/migrax/compare/v0.20.0-rc.3...v0.20.0-rc.4

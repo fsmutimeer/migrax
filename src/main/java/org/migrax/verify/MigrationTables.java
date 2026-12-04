@@ -15,7 +15,7 @@ import java.util.regex.Pattern;
  * (Spring Integration's INT_LOCK in Apereo CAS, written by hand in a migration). They are not in
  * the snapshot, which follows the entities, yet they are no drift: a migration made them.
  *
- * @since 0.20.1
+ * @since 0.21.0
  */
 public final class MigrationTables {
   private static final String NAME = "((?:[`\"\\[]?[\\w$]+[`\"\\]]?\\.)?[`\"\\[]?[\\w$]+[`\"\\]]?)";

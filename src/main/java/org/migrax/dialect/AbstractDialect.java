@@ -259,7 +259,7 @@ public abstract class AbstractDialect implements Dialect {
   protected String column(SchemaModel.Column c) {
     if (c.generated() != null) {
       // Computed by the database: no default (DHIS2's organisationunit.path, read before
-      // 0.20.1 as DEFAULT ou_path_join(patharray), which no database accepts).
+      // 0.21.0 as DEFAULT ou_path_join(patharray), which no database accepts).
       return generatedColumn(q(c.name()), renderType(c), c.generated())
           + (c.nullable() ? "" : " NOT NULL");
     }
@@ -277,7 +277,7 @@ public abstract class AbstractDialect implements Dialect {
    * A generated column: PostgreSQL, MySQL, MariaDB and SQLite spelling. Databases with another
    * form override it.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   protected String generatedColumn(String name, String type, SchemaModel.Generated generated) {
     return name + " " + type + " GENERATED ALWAYS AS (" + generated.expression() + ")"

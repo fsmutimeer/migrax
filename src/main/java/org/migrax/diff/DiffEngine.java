@@ -162,7 +162,7 @@ public final class DiffEngine {
         if (!sameColumn(oldColumn, newColumn)) {
           changes.add(new AlterColumn(newTable.name(), oldColumn, newColumn));
         }
-        // The primary key's only column is unique either way: a snapshot from before 0.20.1
+        // The primary key's only column is unique either way: a snapshot from before 0.21.0
         // may mark it unique where the entities no longer do.
         boolean keyOnly = newColumn.name().equals(SchemaModel.soleKeyColumn(newTable))
             && newColumn.name().equals(SchemaModel.soleKeyColumn(oldTable));

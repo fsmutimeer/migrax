@@ -132,7 +132,7 @@ public class SchemaCatalog {
    *
    * @param connection the connection
    * @return true when names are compared case-insensitively
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public boolean caseInsensitiveNames(Connection connection) {
     return false;
@@ -148,7 +148,7 @@ public class SchemaCatalog {
    * @param schema the schema read, or null for the connection's default
    * @param model the schema read from the database
    * @return the statements without their closing semicolon, in the order to run them
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public List<String> functionDefinitions(Connection connection, String schema,
                                           SchemaModel model) {
@@ -164,7 +164,7 @@ public class SchemaCatalog {
    * @param connection the connection
    * @param schema the schema read, or null for the connection's default
    * @return the names by kind, in a stable order; empty when there are none or can't be read
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public Map<String, List<String>> otherObjects(Connection connection, String schema) {
     return Map.of();
@@ -179,7 +179,7 @@ public class SchemaCatalog {
    * @param connection the connection
    * @param schema the schema read, or null for the connection's default
    * @return the sequences, or null when this database's can't be told apart (the default)
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public Map<String, SchemaModel.Sequence> standaloneSequences(Connection connection,
                                                                String schema) {
@@ -224,7 +224,7 @@ public class SchemaCatalog {
    * @param schema the schema read, or null for the connection's default
    * @param table the table, as the database spells it
    * @return the generated columns by name, or null when this database's can't be read
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public Map<String, SchemaModel.Generated> generatedColumns(Connection connection,
                                                              String schema, String table) {
@@ -327,7 +327,7 @@ public class SchemaCatalog {
    * that come from one of those databases, and is read like any other. False by default.
    *
    * @return true when the database adds an index for every foreign key
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public boolean indexesForeignKeys() {
     return false;
@@ -340,7 +340,7 @@ public class SchemaCatalog {
    * purpose. False by default.
    *
    * @return true when every foreign key gets an index of the database's own
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public boolean indexesCoveredForeignKeys() {
     return false;
@@ -354,7 +354,7 @@ public class SchemaCatalog {
    *
    * @param name a constraint or index name
    * @return true when the database generated it
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public boolean generatedName(String name) {
     return false;
@@ -366,7 +366,7 @@ public class SchemaCatalog {
    * unique flag, whose constraint name Migrax would make up. False by default.
    *
    * @return true when unique keys are indexes
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public boolean uniqueKeysAreIndexes() {
     return false;

@@ -18,7 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class DialectTest {
   // DHIS2's organisationunit.path, GENERATED ALWAYS AS (ou_path_join(patharray)) STORED, came
-  // out as a DEFAULT before 0.20.1. Each database's spelling of a generated column:
+  // out as a DEFAULT before 0.21.0. Each database's spelling of a generated column:
   @Test
   void writesGeneratedColumnsInEachDatabasesSpelling() {
     SchemaModel.Column stored = new SchemaModel.Column("path", "varchar", false, null, null,

@@ -467,7 +467,7 @@ public interface Dialect {
    * @param className the Hibernate dialect class name
    * @param hibernateMajor the running Hibernate's major version
    * @return true when the class is for this database
-   * @since 0.20.1
+   * @since 0.21.0
    */
   default boolean usesHibernateDialect(String className, int hibernateMajor) {
     return HibernateDialectNames.matches(className, hibernateDialects(hibernateMajor));
@@ -757,7 +757,7 @@ public interface Dialect {
    * {@code migrax lint} warns about them (MX022). None by default.
    *
    * @return the missing types and their replacements
-   * @since 0.20.1
+   * @since 0.21.0
    */
   default java.util.Map<String, String> missingColumnTypes() {
     return java.util.Map.of();

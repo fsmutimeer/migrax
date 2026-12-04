@@ -155,7 +155,7 @@ public final class DatabaseSchemaReader {
    * Whether a table with these columns (lower case) is Liquibase's history or lock table, kept
    * under another name than DATABASECHANGELOG (OpenMRS's liquibasechangelog).
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   private static boolean isLiquibaseTable(Set<String> columns) {
     return columns.equals(LIQUIBASE_LOCK) || isLiquibaseHistory(columns);
@@ -164,7 +164,7 @@ public final class DatabaseSchemaReader {
   /**
    * Whether a table with these columns (lower case) is Liquibase's history table.
    *
-   * @since 0.20.1
+   * @since 0.21.0
    */
   public static boolean isLiquibaseHistory(Set<String> columns) {
     return columns.containsAll(LIQUIBASE_CORE) && LIQUIBASE_COLUMNS.containsAll(columns);
