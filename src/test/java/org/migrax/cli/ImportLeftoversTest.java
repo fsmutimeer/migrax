@@ -125,6 +125,19 @@ class ImportLeftoversTest {
         || line.contains("Pw9")), found.toString());
   }
 
+  // Jmix CRM: main.liquibase.* configures Liquibase for Jmix's main data store.
+  @Test
+  void findsJmixMainDataStoreSettings() throws Exception {
+    write("src/main/resources/application.properties", """
+        main.datasource.url=jdbc:hsqldb:mem:crm
+        main.liquibase.change-log=com/company/crm/liquibase/changelog.xml
+        """);
+    List<String> found = find("liquibase");
+    assertEquals(1, found.size(), found.toString());
+    assertTrue(found.get(0).startsWith("src/main/resources/application.properties:2: "
+        + "main.liquibase.change-log: "), found.toString());
+  }
+
   @Test
   void aBrokenPomIsScannedQuickly() throws Exception {
     write("pom.xml", "<project>" + "<!-- <dependency>".repeat(40_000)

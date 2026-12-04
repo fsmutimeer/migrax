@@ -181,7 +181,13 @@ final class DoctorCommand implements Command {
                     "applying it."));
           }
         } else {
-          doctor.info("Hibernate not found: entities are read by scanning JPA annotations");
+          // Jmix: EclipseLink reads the entities, with its own names.
+          ModelExtractor.Mode provider = ModelExtractor.jpaProvider(loader,
+              project.extractorMode());
+          doctor.info(readerLine(provider, provider == ModelExtractor.Mode.ECLIPSELINK
+              ? ModelExtractor.eclipseLinkVersion(loader)
+              : provider == ModelExtractor.Mode.OPENJPA ? ModelExtractor.openJpaVersion(loader)
+              : null));
         }
       }
       if (packageName != null && (jpa != null || library != null)) {
@@ -339,6 +345,19 @@ final class DoctorCommand implements Command {
       return null;
     }
     return springVersion != null ? spring : micronautVersion != null ? micronaut : null;
+  }
+
+  /**
+   * What reads the entities when Hibernate is absent: a JPA provider's own mapping (with
+   * {@code provider} and its version), else the annotation scan.
+   */
+  static String readerLine(ModelExtractor.Mode provider, String version) {
+    if (provider == null || version == null) {
+      return "Hibernate not found: entities are read by scanning JPA annotations";
+    }
+    String product = provider == ModelExtractor.Mode.ECLIPSELINK ? "EclipseLink" : "OpenJPA";
+    return product + " " + version + ": entities are read from " + product
+        + "'s own mapping, with its names (migrax.naming doesn't apply)";
   }
 
   /**

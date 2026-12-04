@@ -83,6 +83,7 @@ class DatabaseEngineIT {
       new Check("generated columns", DatabaseEngineIT::exerciseGeneratedColumns),
       new Check("standalone sequences", DatabaseEngineIT::exerciseStandaloneSequences),
       new Check("objects besides tables", DatabaseEngineIT::exerciseOtherObjects),
+      new Check("names in another case", DatabaseEngineIT::exerciseCaseInsensitiveNames),
       new Check("schema file", DatabaseEngineIT::exerciseSchemaFile),
       new Check("PostgreSQL table lock timeout", DatabaseEngineIT::exerciseTableLockTimeout));
 
@@ -1507,6 +1508,51 @@ class DatabaseEngineIT {
         execute(connection, "DROP TABLE IF EXISTS other_log");
         execute(connection, "DROP FUNCTION IF EXISTS other_touch()");
         execute(connection, "DROP TYPE IF EXISTS other_mood");
+      }
+    }
+  }
+
+  /**
+   * Where names are compared without regard to case but kept as written (SQL Server's default
+   * collation, SQLite), a table created as MX_CASE_ITEM is the entities' mx_case_item: the first
+   * generate leaves it alone. Jmix CRM on SQL Server: EclipseLink's names in lower case, the
+   * tables in upper case, and every table was to be made again.
+   */
+  private static void exerciseCaseInsensitiveNames(Database database) throws Exception {
+    try (Connection connection = database.connect()) {
+      org.migrax.dialect.Dialect dialect =
+          org.migrax.dialect.Dialects.forConnection(connection).orElseThrow();
+      if (!List.of("sqlserver", "sqlite").contains(dialect.id())) {
+        return;
+      }
+      assertTrue(dialect.schemaCatalog().caseInsensitiveNames(connection), dialect.id());
+      execute(connection, "CREATE TABLE MX_CASE_ITEM (ID bigint NOT NULL, NAME varchar(50), "
+          + "CONSTRAINT MX_CASE_ITEM_PK PRIMARY KEY (ID))");
+      try {
+        SchemaModel entities = new SchemaModel(List.of(new SchemaModel.Table("mx_case_item",
+            List.of(new SchemaModel.Column("id", "bigint", false, null, null, null, null, false),
+                new SchemaModel.Column("name", "varchar", true, 50, null, null, null, false)),
+            new SchemaModel.PrimaryKey(List.of("id")), List.of(), List.of())));
+        SchemaModel read = org.migrax.diff.DatabaseBaseline.read(connection, null, entities);
+        List<String> tableChanges = new org.migrax.diff.DiffEngine().diff(read, entities)
+            .stream().filter(op -> op instanceof org.migrax.ops.CreateTable
+                || op instanceof org.migrax.ops.DropTable)
+            .map(Object::toString).filter(op -> op.toLowerCase(java.util.Locale.ROOT)
+                .contains("mx_case_item")).toList();
+        assertEquals(List.of(), tableChanges, dialect.id());
+      } finally {
+        execute(connection, "DROP TABLE MX_CASE_ITEM");
+      }
+      if (dialect.id().equals("sqlserver")) {
+        // A case-sensitive collation keeps CLIENT and client apart.
+        execute(connection, "CREATE DATABASE mx_case_cs COLLATE Latin1_General_CS_AS");
+        try {
+          execute(connection, "USE mx_case_cs");
+          assertFalse(dialect.schemaCatalog().caseInsensitiveNames(connection));
+        } finally {
+          execute(connection, "USE master");
+          execute(connection, "DROP DATABASE mx_case_cs");
+        }
       }
     }
   }

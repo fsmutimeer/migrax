@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -49,6 +50,40 @@ class ClassScannerTest {
       IllegalStateException error = assertThrows(IllegalStateException.class,
           () -> ClassScanner.scanMapped(loader, "demo", c -> true));
       assertTrue(error.getMessage().contains("demo.Item"), error.getMessage());
+    }
+  }
+
+  // Jmix: JmixOraclePlatform needs the Oracle driver, and names EclipseLink's own Converter
+  // interface, which looked like the JPA @Converter and stopped a scan of io.jmix.
+  @Test
+  void anUnloadableClassNamingAnotherConverterIsSkipped() throws Exception {
+    compile("Base", "package demo; public class Base {}");
+    compile("Platform", "package demo; public class Platform extends Base { "
+        + "org.eclipse.persistence.mappings.converters.Converter converter; }");
+    try (URLClassLoader loader = loader()) {
+      assertEquals(List.of(), ClassScanner.scanMapped(loader, "demo", c -> true));
+    }
+  }
+
+  // The error named the jar entry as jar:file:...app.jar!/demo!/demo/Item.class.
+  @Test
+  void anUnloadableEntityInAJarIsNamedWithItsJar() throws Exception {
+    compile("Base", "package demo; public class Base {}");
+    compile("Item", "package demo; @jakarta.persistence.Entity public class Item extends Base {}");
+    Path jar = folder.resolve("app.jar");
+    try (var out = new java.util.jar.JarOutputStream(Files.newOutputStream(jar))) {
+      out.putNextEntry(new java.util.jar.JarEntry("demo/"));
+      out.closeEntry();
+      out.putNextEntry(new java.util.jar.JarEntry("demo/Item.class"));
+      out.write(Files.readAllBytes(folder.resolve("classes/demo/Item.class")));
+      out.closeEntry();
+    }
+    try (URLClassLoader loader = new URLClassLoader(new URL[] {jar.toUri().toURL()},
+        getClass().getClassLoader())) {
+      IllegalStateException error = assertThrows(IllegalStateException.class,
+          () -> ClassScanner.scanMapped(loader, "demo", c -> true));
+      assertTrue(error.getMessage().contains("app.jar!/demo/Item.class"), error.getMessage());
+      assertFalse(error.getMessage().contains("!/demo!/"), error.getMessage());
     }
   }
 

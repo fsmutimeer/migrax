@@ -41,6 +41,14 @@ class GenericUrlVariablesTest {
     assertTrue(ProjectDatabaseConfig.usableUrl("SPRING_DATASOURCE_URL", POSTGRES));
   }
 
+  // Jmix names its main data store "main": main.datasource.url, MAIN_DATASOURCE_URL.
+  @Test
+  void readsJmixMainDataStoreVariable() {
+    assertEquals("jdbc:sqlserver://db:1433;databaseName=crm",
+        url(Map.of("MAIN_DATASOURCE_URL", "jdbc:sqlserver://db:1433;databaseName=crm"),
+            Map.of("main.datasource.url", "jdbc:hsqldb:mem:from-config")));
+  }
+
   @Test
   void aSkippedVariableLetsTheNextSettingIn() {
     Map<String, String> config = Map.of("migrax.url", "jdbc:sqlite:from-config.db");
