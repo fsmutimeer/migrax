@@ -1833,6 +1833,28 @@ class CommandsTest {
     assertFalse(doctor.out().contains("Hibernate not found"), doctor.all());
   }
 
+  // Fineract: migrax.extractor=eclipselink next to Hibernate; doctor said Hibernate read them.
+  @Test
+  void doctorNamesEclipseLinkWhenTheExtractorChoosesItNextToHibernate() throws Exception {
+    setUp();
+    Result doctor = cli("doctor", "--extractor", "eclipselink");
+    assertTrue(doctor.out().contains("EclipseLink "), doctor.all());
+    assertFalse(doctor.out().contains("entities are read from Hibernate's own mapping"),
+        doctor.all());
+    // EclipseLink keeps its own names: the naming line doesn't apply.
+    assertFalse(doctor.out().contains("Naming:"), doctor.all());
+  }
+
+  @Test
+  void doctorShowsTheNamingLineWhenHibernateReadsTheEntities() throws Exception {
+    setUp();
+    String out = cli("doctor").out();
+    int compiled = out.indexOf("Project compiled");
+    int naming = out.indexOf("Naming:");
+    int reader = out.indexOf("entities are read from Hibernate's own mapping");
+    assertTrue(compiled >= 0 && compiled < naming && naming < reader, out);
+  }
+
   @Test
   void doctorNamesTheReaderMicronautDataWhenItReadsTheEntities() throws Exception {
     setUp();

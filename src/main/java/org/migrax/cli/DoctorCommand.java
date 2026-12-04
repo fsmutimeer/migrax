@@ -128,8 +128,6 @@ final class DoctorCommand implements Command {
           project.database() == null ? "Pass --package <name> or set MIGRAX_PACKAGE."
               : "Set migrax.databases." + project.database() + ".package or pass --package.");
       doctor.info("Framework: " + project.framework().label());
-      doctor.info("Naming: " + project.naming().id()
-          + " (must match Hibernate; set migrax.naming=spring|jpa|jpa-snake|micronaut to change)");
       NamingStrategy fresh = project.frameworkNaming();
       // Only a naming the snapshot recorded: one set by --naming or a setting is meant.
       if (!fresh.equals(project.naming()) && Files.exists(project.snapshot())
@@ -152,12 +150,16 @@ final class DoctorCommand implements Command {
     } catch (Exception e) {
       doctor.fail("Project build: " + Errors.describe(e), "Fix the build, or pass --no-build.");
     }
+    if (loader == null && !withoutJava) {
+      doctor.info(namingLine(project));
+    }
 
     if (loader != null && !withoutJava) {
       String jpa = loadable(loader, "jakarta.persistence.Entity") ? "jakarta.persistence"
           : loadable(loader, "javax.persistence.Entity") ? "javax.persistence" : null;
       Library library = library(loader, packageName, jpa, project.extractorMode());
       if (library != null) {
+        doctor.info(namingLine(project));
         doctor.check(library.version() != null, library.version() == null
                 ? library.name() + " found"
                 : (library.name() + " " + library.version()).trim()
@@ -168,7 +170,25 @@ final class DoctorCommand implements Command {
         doctor.check(jpa != null, "JPA API found: " + jpa,
             "Neither jakarta.persistence nor javax.persistence is on the project classpath.");
         String hibernate = ModelExtractor.hibernateVersion(loader);
-        if (hibernate != null) {
+        // EclipseLink or OpenJPA reads the entities without Hibernate (Jmix), or when
+        // migrax.extractor names it next to Hibernate (Fineract).
+        ModelExtractor.Mode provider = ModelExtractor.jpaProvider(loader,
+            project.extractorMode());
+        String providerVersion = ModelExtractor.providerVersion(loader, provider);
+        if (provider == null) {
+          // Hibernate or the annotation scan: Migrax's naming applies (EclipseLink and
+          // OpenJPA keep their own names).
+          doctor.info(namingLine(project));
+        }
+        if (provider != null && providerVersion == null) {
+          String product = provider == ModelExtractor.Mode.ECLIPSELINK ? "EclipseLink"
+              : "OpenJPA";
+          doctor.fail(product + " not found on the project classpath",
+              "migrax.extractor (or --extractor) asks for it: add it to the project, or set "
+                  + "it to auto.");
+        } else if (provider != null || hibernate == null) {
+          doctor.info(readerLine(provider, providerVersion));
+        } else {
           if (ModelExtractor.readsMapping(hibernate)) {
             doctor.ok("Hibernate " + hibernate
                 + ": entities are read from Hibernate's own mapping");
@@ -180,14 +200,6 @@ final class DoctorCommand implements Command {
                     "4.0+, or check every generated migration and run 'migrax verify' before",
                     "applying it."));
           }
-        } else {
-          // Jmix: EclipseLink reads the entities, with its own names.
-          ModelExtractor.Mode provider = ModelExtractor.jpaProvider(loader,
-              project.extractorMode());
-          doctor.info(readerLine(provider, provider == ModelExtractor.Mode.ECLIPSELINK
-              ? ModelExtractor.eclipseLinkVersion(loader)
-              : provider == ModelExtractor.Mode.OPENJPA ? ModelExtractor.openJpaVersion(loader)
-              : null));
         }
       }
       if (packageName != null && (jpa != null || library != null)) {
@@ -347,8 +359,13 @@ final class DoctorCommand implements Command {
     return springVersion != null ? spring : micronautVersion != null ? micronaut : null;
   }
 
+  private static String namingLine(Project project) throws Exception {
+    return "Naming: " + project.naming().id()
+        + " (must match Hibernate; set migrax.naming=spring|jpa|jpa-snake|micronaut to change)";
+  }
+
   /**
-   * What reads the entities when Hibernate is absent: a JPA provider's own mapping (with
+   * What reads the entities when Hibernate doesn't: a JPA provider's own mapping (with
    * {@code provider} and its version), else the annotation scan.
    */
   static String readerLine(ModelExtractor.Mode provider, String version) {
