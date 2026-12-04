@@ -1,6 +1,5 @@
 ---
-date: 2026-12-05T10:00:00
-draft: true
+date: 2026-12-04T18:05:00
 slug: adopting-an-existing-database
 authors:
   - feroz
