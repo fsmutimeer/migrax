@@ -195,6 +195,8 @@ class ProjectBuildTest {
       List<String> args = List.of(run.split(" "));
       assertTrue(run.contains("-pl app -am"), run);
       assertTrue(args.stream().anyMatch(arg -> arg.startsWith(expected)), run);
+      // A module's test jar comes from the run only from test-compile on (hawkBit).
+      assertTrue(args.contains("test-compile") && args.contains("-Dmaven.test.skip=true"), run);
     }
   }
 

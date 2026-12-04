@@ -293,7 +293,13 @@ final class ProjectBuild {
       command.add(module);
       command.add("-am");
     }
-    if (compile) {
+    if (module != null) {
+      // A module can depend on another one's test jar (hawkBit's REST modules on
+      // hawkbit-rest-core:tests), and the build offers it only from the test-compile phase on.
+      // maven.test.skip keeps the tests from being compiled.
+      command.add("test-compile");
+      command.add("-Dmaven.test.skip=true");
+    } else if (compile) {
       command.add("compile");
     }
     command.add("dependency:build-classpath");

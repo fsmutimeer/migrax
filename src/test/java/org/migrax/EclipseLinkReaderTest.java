@@ -9,15 +9,20 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** EclipseLink's own mapping of the test entities, read without a database. */
 class EclipseLinkReaderTest {
   private static ModelExtractor.Result read(String dialect) throws Exception {
-    return ModelExtractor.extract(Thread.currentThread().getContextClassLoader(),
-        "org.migrax.hibernate.fixtures", NamingStrategy.JPA, Dialects.byName(dialect), Map.of(),
-        ModelExtractor.Mode.ECLIPSELINK);
+    return read("org.migrax.hibernate.fixtures", dialect);
+  }
+
+  private static ModelExtractor.Result read(String basePackage, String dialect)
+      throws Exception {
+    return ModelExtractor.extract(Thread.currentThread().getContextClassLoader(), basePackage,
+        NamingStrategy.JPA, Dialects.byName(dialect), Map.of(), ModelExtractor.Mode.ECLIPSELINK);
   }
 
   @Test
@@ -57,13 +62,46 @@ class EclipseLinkReaderTest {
   // EclipseLink reported as "not found" and the annotation scan took over.
   @Test
   void findsAConverterOutsideTheEntityPackage() throws Exception {
-    ModelExtractor.Result result = ModelExtractor.extract(
-        Thread.currentThread().getContextClassLoader(), "org.migrax.eclipselinkfixtures",
-        NamingStrategy.JPA, Dialects.byName("postgresql"), Map.of(),
-        ModelExtractor.Mode.ECLIPSELINK);
+    ModelExtractor.Result result = read("org.migrax.eclipselinkfixtures", "postgresql");
     SchemaModel.Column tags = result.model().table("note").column("tags");
     assertNotNull(tags, result.model().tables().toString());
     assertTrue(tags.sqlType().toLowerCase(java.util.Locale.ROOT).startsWith("varchar"),
         tags.sqlType());
+  }
+
+  // hawkBit: sp_action.rollout_group is JpaAction's optional reference and the read-only join
+  // column of RolloutTargetGroup's one-to-many, declared not null; a required column of the same
+  // name in another table had the same effect. EclipseLink shares one field per name, so the
+  // column took the flags of whichever mapping came first, which changed from run to run.
+  @Test
+  void aColumnTakesItsNullabilityFromTheMappingThatWritesIt() throws Exception {
+    for (int run = 0; run < 5; run++) {
+      SchemaModel model = read("org.migrax.eclipselinkclash", "postgresql").model();
+      assertTrue(model.table("job").column("device").nullable(), model.table("job").toString());
+      assertFalse(model.table("assignment").column("device").nullable(),
+          model.table("assignment").toString());
+    }
+  }
+
+  // An @AttributeOverride decides over the inherited @Column; an unnamed @Column applies.
+  @Test
+  void anOverrideDecidesOverTheInheritedColumn() throws Exception {
+    SchemaModel.Table coded = read("org.migrax.eclipselinkclash", "postgresql").model()
+        .table("coded");
+    assertFalse(coded.column("code").nullable(), coded.toString());
+    assertFalse(coded.column("label").nullable(), coded.toString());
+  }
+
+  // Fineract: a columnDefinition (longtext, json) came out as varchar(255), and nullable although
+  // the entity says nullable = false.
+  @Test
+  void keepsAColumnDefinitionAndItsNullability() throws Exception {
+    SchemaModel.Table job = read("org.migrax.eclipselinkclash", "postgresql").model()
+        .table("job");
+    SchemaModel.Column body = job.column("body");
+    assertEquals("text", body.sqlType(), body.toString());
+    assertFalse(body.nullable(), body.toString());
+    // columnDefinition = "0" is no type: the Integer's.
+    assertEquals("integer", job.column("status").sqlType(), job.column("status").toString());
   }
 }
