@@ -22,8 +22,10 @@ import java.util.Set;
 
 import org.eclipse.persistence.descriptors.ClassDescriptor;
 import org.eclipse.persistence.internal.databaseaccess.DatabasePlatform;
+import org.eclipse.persistence.internal.helper.DatabaseField;
 import org.eclipse.persistence.internal.jpa.EntityManagerFactoryDelegate;
 import org.eclipse.persistence.internal.sessions.DatabaseSessionImpl;
+import org.eclipse.persistence.mappings.DatabaseMapping;
 import org.eclipse.persistence.sequencing.DefaultSequence;
 import org.eclipse.persistence.sequencing.NativeSequence;
 import org.eclipse.persistence.sequencing.Sequence;
@@ -256,24 +258,208 @@ public final class EclipseLinkSchemaReader {
       }
     }
 
+    MappedColumns mapped = mappedColumns(session);
     List<SchemaModel.Table> tables = new ArrayList<>();
     for (TableDefinition definition : new DefaultTableGenerator(session.getProject())
         .generateDefaultTableCreator().getTableDefinitions()) {
-      tables.add(table(definition, identityColumns, types));
+      tables.add(table(definition, identityColumns, mapped, types));
     }
     tables.addAll(sequenceTables.values());
     return new SchemaModel(tables, new ArrayList<>(sequences.values()));
   }
 
+  /**
+   * What the mappings that write a column say about it (keys: table.column).
+   *
+   * @param required whether one of them requires a value
+   * @param javaTypes the Java type a mapping gives the column, for the field EclipseLink's table
+   *     generator leaves without one (a columnDefinition)
+   */
+  private record MappedColumns(Map<String, Boolean> required, Map<String, Class<?>> javaTypes) {
+  }
+
+  /** The flags of the @Column or @JoinColumn that declares a column. */
+  private record Declared(boolean nullable, boolean insertable, boolean updatable) {
+  }
+
+  /**
+   * Reads, for each column, whether a mapping that writes it requires a value. EclipseLink
+   * keeps one field per table and column name, shared by every mapping of that name, so a
+   * column that is also another mapping's join column (hawkBit's sp_action.rollout_group, which
+   * RolloutTargetGroup's read-only one-to-many declares not null) carries the flags of whichever
+   * mapping EclipseLink met first, and that order changes from run to run. The mapping's own
+   * @Column or @JoinColumn decides; EclipseLink's flags only where the entity declares none (an
+   * override, orm.xml).
+   */
+  private static MappedColumns mappedColumns(DatabaseSessionImpl session) {
+    Map<String, Boolean> required = new HashMap<>();
+    Map<String, Class<?>> javaTypes = new HashMap<>();
+    for (ClassDescriptor descriptor : session.getProject().getOrderedDescriptors()) {
+      // EclipseLink 5 returns a List where 2.7-4 return a Vector: called by name.
+      for (Object each : members(descriptor, ClassDescriptor.class, "getMappings")) {
+        DatabaseMapping mapping = (DatabaseMapping) each;
+        if (mapping.isReadOnly()) {
+          continue;
+        }
+        Collection<?> fields = members(mapping, DatabaseMapping.class, "getFields");
+        for (Object member : fields) {
+          DatabaseField field = (DatabaseField) member;
+          if (field.getTableName() == null || field.getTableName().isEmpty()) {
+            continue;
+          }
+          String columnKey = key(field.getTableName(), field.getName());
+          if (field.getType() != null) {
+            javaTypes.putIfAbsent(columnKey, field.getType());
+          }
+          Declared declared = declared(descriptor.getJavaClass(), mapping.getAttributeName(),
+              field.getName(), fields.size());
+          boolean nullable = declared == null ? field.isNullable() : declared.nullable();
+          boolean writes = declared == null ? field.isInsertable() || field.isUpdatable()
+              : declared.insertable() || declared.updatable();
+          if (writes) {
+            required.merge(columnKey, !nullable, Boolean::logicalOr);
+          }
+        }
+      }
+    }
+    return new MappedColumns(required, javaTypes);
+  }
+
+  /**
+   * The flags the entity declares for one column of an attribute: the @Column or @JoinColumn
+   * that names it, or an unnamed one when the attribute has only that column (an unnamed
+   * @Column only when the column has the attribute's name). Null when the entity overrides the
+   * attribute (@AttributeOverride, @AssociationOverride) or declares nothing for it.
+   */
+  private static Declared declared(Class<?> type, String attribute, String column,
+                                   int columnCount) {
+    if (type == null || attribute == null || attribute.isEmpty()
+        || overridden(type, attribute)) {
+      return null;
+    }
+    try {
+      List<Annotation> columns = new ArrayList<>();
+      for (Annotation annotation : attributeAnnotations(type, attribute)) {
+        String name = annotation.annotationType().getName();
+        if (jpa(name, "Column") || jpa(name, "JoinColumn")) {
+          columns.add(annotation);
+        } else if (jpa(name, "JoinColumns")) {
+          columns.addAll(List.of((Annotation[]) attribute(annotation, "value")));
+        }
+      }
+      for (Annotation annotation : columns) {
+        String name = ((String) attribute(annotation, "name")).replace("\"", "")
+            .replace("`", "");
+        boolean unnamedMatch = name.isEmpty() && columnCount == 1 && columns.size() == 1
+            && (jpa(annotation.annotationType().getName(), "JoinColumn")
+                || column.equalsIgnoreCase(attribute));
+        if (unnamedMatch || !name.isEmpty() && name.equalsIgnoreCase(column)) {
+          return new Declared((Boolean) attribute(annotation, "nullable"),
+              (Boolean) attribute(annotation, "insertable"),
+              (Boolean) attribute(annotation, "updatable"));
+        }
+      }
+    } catch (ReflectiveOperationException | ClassCastException e) {
+      // Not the JPA annotation's shape: EclipseLink's own flags are used.
+    }
+    return null;
+  }
+
+  /** Whether the entity or a superclass overrides the attribute's column or join column. */
+  private static boolean overridden(Class<?> type, String attribute) {
+    try {
+      for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+        for (Annotation annotation : c.getDeclaredAnnotations()) {
+          String name = annotation.annotationType().getName();
+          List<Annotation> overrides = new ArrayList<>();
+          if (jpa(name, "AttributeOverride") || jpa(name, "AssociationOverride")) {
+            overrides.add(annotation);
+          } else if (jpa(name, "AttributeOverrides") || jpa(name, "AssociationOverrides")) {
+            overrides.addAll(List.of((Annotation[]) attribute(annotation, "value")));
+          }
+          for (Annotation override : overrides) {
+            if (attribute.equals(attribute(override, "name"))) {
+              return true;
+            }
+          }
+        }
+      }
+    } catch (ReflectiveOperationException | ClassCastException | LinkageError e) {
+      // Can't tell: EclipseLink's own flags are used.
+      return true;
+    }
+    return false;
+  }
+
+  /** The annotations on an entity attribute's field and getter, up the class hierarchy. */
+  private static List<Annotation> attributeAnnotations(Class<?> type, String attribute) {
+    List<Annotation> found = new ArrayList<>();
+    String suffix = Character.toUpperCase(attribute.charAt(0)) + attribute.substring(1);
+    try {
+      for (Class<?> c = type; c != null && c != Object.class; c = c.getSuperclass()) {
+        for (Field field : c.getDeclaredFields()) {
+          if (field.getName().equals(attribute)) {
+            found.addAll(List.of(field.getDeclaredAnnotations()));
+          }
+        }
+        for (Method method : c.getDeclaredMethods()) {
+          if (method.getParameterCount() == 0 && (method.getName().equals("get" + suffix)
+              || method.getName().equals("is" + suffix))) {
+            found.addAll(List.of(method.getDeclaredAnnotations()));
+          }
+        }
+      }
+    } catch (LinkageError e) {
+      // A member's type can't be loaded: EclipseLink's own flags are used.
+      found.clear();
+    }
+    return found;
+  }
+
+  private static boolean jpa(String type, String simpleName) {
+    return type.equals("jakarta.persistence." + simpleName)
+        || type.equals("javax.persistence." + simpleName);
+  }
+
+  private static Object attribute(Annotation annotation, String name)
+      throws ReflectiveOperationException {
+    return annotation.annotationType().getMethod(name).invoke(annotation);
+  }
+
+  /**
+   * The collection a no-argument method of {@code api} returns, whatever collection type the
+   * EclipseLink version declares.
+   */
+  private static Collection<?> members(Object owner, Class<?> api, String method) {
+    try {
+      Object value = api.getMethod(method).invoke(owner);
+      return value instanceof Collection<?> collection ? collection : List.of();
+    } catch (ReflectiveOperationException e) {
+      throw new IllegalStateException("EclipseLink's " + api.getSimpleName() + "." + method
+          + " could not be called: " + e, e);
+    }
+  }
+
   private SchemaModel.Table table(TableDefinition definition, Set<String> identityColumns,
-                                  DatabasePlatform types) {
+                                  MappedColumns mapped, DatabasePlatform types) {
     String tableName = tableName(definition.getName());
     List<SchemaModel.Column> columns = new ArrayList<>();
     List<String> primaryKey = new ArrayList<>();
     for (FieldDefinition field : definition.getFields()) {
       String name = identifier(field.getName());
-      boolean identity = identityColumns.contains(key(definition.getName(), field.getName()));
-      columns.add(column(name, field, identity, types));
+      String columnKey = key(definition.getName(), field.getName());
+      boolean identity = identityColumns.contains(columnKey);
+      SchemaModel.Column column = column(name, field, mapped.javaTypes().get(columnKey),
+          identity, types);
+      Boolean requiredByMapping = mapped.required().get(columnKey);
+      if (requiredByMapping != null && !field.isPrimaryKey()
+          && column.nullable() == requiredByMapping) {
+        column = new SchemaModel.Column(column.name(), column.sqlType(), !requiredByMapping,
+            column.length(), column.precision(), column.scale(), column.defaultValue(),
+            column.unique(), column.identity(), column.sequenceName(), column.logicalType(),
+            column.comment(), column.generated());
+      }
+      columns.add(column);
       if (field.isPrimaryKey()) {
         primaryKey.add(name);
       }
@@ -297,16 +483,34 @@ public final class EclipseLinkSchemaReader {
         primaryKey.isEmpty() ? null : new SchemaModel.PrimaryKey(primaryKey), indexes, keys);
   }
 
-  private SchemaModel.Column column(String name, FieldDefinition field, boolean identity,
-                                    DatabasePlatform types) {
-    boolean nullable = field.shouldAllowNull() && !field.isPrimaryKey();
-    if (field.getTypeName() != null && !field.getTypeName().isBlank()) {
-      // columnDefinition: the type exactly as written.
-      String type = field.getTypeName().trim();
-      return new SchemaModel.Column(name, type, nullable, null, null, null, null,
-          field.isUnique(), identity, null, type);
+  /**
+   * The type a columnDefinition gives, exactly as written: EclipseLink keeps it as the field's
+   * type definition. One that doesn't start with a type name is not a type (Fineract's
+   * columnDefinition = "0" on an Integer), and the Java type decides.
+   */
+  private static String writtenType(FieldDefinition field) {
+    for (String written : new String[] {field.getTypeDefinition(), field.getTypeName()}) {
+      if (written != null && !written.isBlank()
+          && Character.isLetter(written.strip().charAt(0))) {
+        return written.strip();
+      }
     }
-    Class<?> type = field.getType();
+    return null;
+  }
+
+  /**
+   * @param javaType the Java type a mapping gives the column, for a field EclipseLink gives none
+   *     (one with a columnDefinition)
+   */
+  private SchemaModel.Column column(String name, FieldDefinition field, Class<?> javaType,
+                                    boolean identity, DatabasePlatform types) {
+    boolean nullable = field.shouldAllowNull() && !field.isPrimaryKey();
+    String written = writtenType(field);
+    if (written != null) {
+      return new SchemaModel.Column(name, written, nullable, null, null, null, null,
+          field.isUnique(), identity, null, written);
+    }
+    Class<?> type = field.getType() != null ? field.getType() : javaType;
     String logical = logicalType(type, types);
     if (("blob".equals(logical) || "clob".equals(logical)) && ownLobTypes) {
       // Serialized values, byte and char arrays: where Migrax's own large-object type doesn't

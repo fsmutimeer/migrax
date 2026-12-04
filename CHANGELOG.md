@@ -74,6 +74,14 @@ All notable changes to Migrax are listed here. The format follows
   attribute is a text column (`varchar`, as Jmix stores it) instead of `varbinary(max)`, and a
   `BigDecimal` without a precision is `decimal(19,2)`, as Jmix Studio writes it. Before, the
   application failed to save files on a database Migrax built, and prices lost their cents.
+- With EclipseLink, a column also used as another mapping's join column, or named like a
+  column of another table, takes its nullability from its own `@Column` or `@JoinColumn`.
+  Before, it took that of whichever mapping EclipseLink met first, which changed from run to
+  run, so `plan` could show changes that came and went (hawkBit's `sp_action.rollout_group`).
+- With EclipseLink, a `columnDefinition` (`longtext`, `json`) is the column's type, and
+  `nullable = false` next to it is kept. Before, such a column was read as `varchar(255)` and
+  nullable (Fineract). A `columnDefinition` that is not a
+  type (`"0"`) is ignored, and the column gets its Java type's column type.
 - EclipseLink reads entities whose `@Convert` names a converter in another package. Before, it
   stopped with "The converter class ... was not found" and Migrax scanned the annotations
   instead.
@@ -111,7 +119,8 @@ All notable changes to Migrax are listed here. The format follows
   stderr.
 - In a Maven module whose sibling modules are not in the local repository, Migrax builds it
   from the build that lists it (`-pl <module> -am`) when resolving its dependencies fails.
-  Before, it stopped with "Could not resolve dependencies".
+  Before, it stopped with "Could not resolve dependencies". That build also works when a module
+  uses another one's test jar (it runs to `test-compile` without compiling the tests).
 - The annotation reader (used without Hibernate, or when Hibernate can't start) gives entities
   that extend a `@MappedSuperclass` their table: it took the mapped superclass for the root of a
   single-table hierarchy and left them out.
